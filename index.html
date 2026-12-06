@@ -247,9 +247,9 @@
       <a href="#pipeline">4. End-to-End Flow (Interactive)</a>
       <a href="#swaps">5. Every Crypto Component Swapped</a>
       <a href="#numbers">6. Real Measured Numbers</a>
-      <div class="sidebar-label">What Is Left to Ship</div>
-      <a href="#active-fixes">7. Active Fixes In Flight Now</a>
-      <a href="#blockers">8. Real Blockers to a Public Testnet</a>
+      <div class="sidebar-label">What Shipped &amp; Remains</div>
+      <a href="#active-fixes">7. Eight Landed Upgrades (#62–#72)</a>
+      <a href="#blockers">8. Remaining Gaps to Testnet</a>
       <a href="#glossary">9. Plain-English Glossary</a>
     </nav>
 
@@ -258,35 +258,54 @@
       <section class="hero" id="tldr">
         <h1>Making Aztec Post-Quantum (Phase 1 Report)</h1>
         <p>
-          <strong>Who this is for:</strong> Engineers joining the post-quantum Aztec effort with zero prior context of what we or earlier contributors built. Every cryptographic concept is explained plainly from first principles.
+          <strong>Who this is for:</strong> Engineers joining the post-quantum Aztec effort with zero prior context. Every cryptographic and systems idea is explained in plain English from first principles.
         </p>
         <p>
-          <strong>Phase 1 Goal:</strong> Make the entire Aztec Layer-2 network post-quantum (private accounts, private transactions, note encryption, zero-knowledge proofs, peer-to-peer networking, validator consensus, and Ethereum L1 proof verification) — <em>leaving Ethereum's own EIP-4844 blob commitments as they are for now</em> behind a clean interface until Ethereum upgrades L1 data availability.
+          <strong>Phase 1 Goal:</strong> Make the entire Aztec Layer-2 network post-quantum — private accounts, private transactions, note encryption, zero-knowledge proofs, peer-to-peer networking, rollup proving, and Ethereum L1 verification — <em>leaving Ethereum's own EIP-4844 blob commitments behind an isolated software interface</em> until Ethereum L1 upgrades data availability.
         </p>
 
         <h2>
-          <span>1. The Bottom Line: How Close Is a Working PQ Testnet?</span>
-          <span class="pill amber">Direct Answer</span>
+          <span>1. The Bottom Line: Where We Stand Today</span>
+          <span class="pill green">Canonical Main Verified</span>
         </h2>
 
         <div class="callout green">
-          <div class="callout-title">What Actually Works Today (End-to-End, Zero Mocked Cryptography)</div>
+          <div class="callout-title">Major Engineering Sprint Completed (PRs #62–#72 Merged on Canonical Main)</div>
           <p style="margin-bottom: 0;">
-            A complete post-quantum private transaction — authenticating a user account with hash-based signatures, transferring private tokens, and performing a constrained post-quantum key handshake for the recipient — compiles from real Aztec Noir smart contracts, generates a real hash-based zero-knowledge proof (~395 KB), gets checked by a node verifier, and clears our local Ethereum test chain settlement contract with <strong>zero elliptic-curve operations anywhere in the stack</strong>. Every single crate and contract in the monorepo builds and passes tests today.
+            Every major architectural bottleneck from our earlier prototype has now been engineered, reviewed, and merged cleanly onto <code>AztecProtocol/aztec-zkvm</code> (<code>main @ 2fbce30b</code>, <strong>0 open PRs</strong>) with matching VM updates synced to <code>AztecProtocol/leanVM-bake</code> (<code>main @ 75e950a5ba</code>):
+            <strong>(1) Browser WebAssembly client proving</strong> is live inside Headless Chromium at <strong>477 ms warm / 798 ms cold</strong> (<code>rv2lean</code> token transfer, <code>261.8 KB</code> proof);
+            <strong>(2) Experimental flag technical debt is gone</strong> into a single unconditional <code>PROTOCOL_VERSION = 7</code> path with always-on 32-bit ALU;
+            <strong>(3) Rust contracts compile to leanVM</strong> via <code>rv2lean</code> with native 256-bit <code>MULMOD</code> precompiles;
+            <strong>(4) Native read-write memory &amp; contract call isolation</strong> cut token transfer cycles by <strong>8.85&times;</strong>;
+            <strong>(5) Private-only block production</strong> runs batch-parallel at <strong>54.1 ms per 1,024 txs (18,925 TPS)</strong>;
+            <strong>(6) Concurrent in-node P2P aggregation &amp; anti-DDoS gating</strong> sustain <strong>4.94–5.83 merges/sec</strong> per host; and
+            <strong>(7) All 7 rollup stages now run natively on our own zkVM</strong> with <strong>zero ZisK dependencies</strong>.
           </p>
         </div>
 
         <div class="callout amber">
-          <div class="callout-title">Honest Reality Check: Are We One GPU Away From a Public Testnet?</div>
-          <p>
-            <strong>No — missing a GPU is a major hardware blocker for proving L1 rollup batches, but it is NOT the only thing between today's codebase and a public testnet.</strong>
-          </p>
+          <div class="callout-title">Honest Reality Check: What Still Separates This From a Public Testnet?</div>
           <p style="margin-bottom: 0;">
-            Right now we have a working <strong>cryptographic prototype and local devnet</strong>, not a browser-ready public testnet. Three big engineering realities remain (explained clearly in Sections 7 &amp; 8):
-            <strong>(1) Browser proving</strong> is only partial right now (we are actively fixing that as a top-priority task),
-            <strong>(2) Experimental feature flags</strong> left over from benchmarking still clutter the verifier and must be cleaned into one unconditional codepath (also actively being fixed right now), and
-            <strong>(3) Node operations &amp; rollup proving</strong> still lack disk storage, peer discovery, live public-contract execution in the sequencer, epoch-level aggregation of PQ proofs, and a ~31 GB GPU machine to run the C++/CUDA L1 STARK prover.
+            We no longer depend on an external ZisK GPU prover to execute rollup epochs, and real PQ transfers prove under one second in a browser. What remains before an open permissionless testnet is engineering productization (detailed in Section 8): finishing standalone contract ABI alignment (<code>emit_r4</code>) and removing the last <code>BAKE_VM_STATE=1</code> gate, swapping in-memory state trees for persistent <code>redb</code> disk storage, adding automatic P2P peer discovery, wiring an Ethereum L1 verifier for the final <code>epoch_root</code> zkVM proof (plus speeding up <code>checkpoint_root</code> from 21.5 s), shipping the TypeScript wallet SDK, and passing an independent third-party audit.
           </p>
+        </div>
+
+        <div class="grid-3" style="margin-top: 16px;">
+          <div class="card">
+            <span class="pill green">Browser WASM Proving</span>
+            <div class="stat-num">477 ms <span style="font-size:15px; font-weight:600; color:var(--green);">warm</span></div>
+            <div class="stat-sub"><code>798 ms</code> cold in Chromium 145 (8 workers, <code>122.9 MiB</code> heap, <code>261.8 KB</code> proof)</div>
+          </div>
+          <div class="card">
+            <span class="pill green">Parallel Private Block</span>
+            <div class="stat-num">54.1 ms <span style="font-size:15px; font-weight:600; color:var(--green);">(9.48&times;)</span></div>
+            <div class="stat-sub">Full <code>1,024</code>-tx block assembly (<code>18,925 TPS</code>) &bull; <a href="rollup-redesign.html">Read full report</a></div>
+          </div>
+          <div class="card">
+            <span class="pill green">Zero-ZisK Rollup</span>
+            <div class="stat-num">7 / 7 <span style="font-size:15px; font-weight:600; color:var(--green);">programs</span></div>
+            <div class="stat-sub">All private, public, block, checkpoint &amp; epoch stages run on our own zkVM</div>
+          </div>
         </div>
       </section>
 
@@ -297,15 +316,15 @@
           Aztec lets users run smart contracts privately on their own devices. Instead of revealing inputs and balances to the world, your device runs the contract locally, creates a cryptographic proof that you executed the rules honestly, and sends encrypted messages ("notes") so only the recipient can discover and spend their funds.
         </p>
         <p>
-          Standard Aztec (mainnet v6.1.0) depends on elliptic-curve math (specifically the BN254, Grumpkin, secp256k1, and P-256 curves). Shor's quantum algorithm breaks elliptic-curve discrete logarithms completely. Specifically, a quantum attacker could break standard Aztec in six separate places:
+          Standard Aztec (mainnet v6.1.0) depends on elliptic-curve math (BN254, Grumpkin, secp256k1, and P-256). Shor's quantum algorithm breaks elliptic-curve discrete logarithms completely in six separate places:
         </p>
         <ol>
-          <li><strong>Fake private money (forged client ZK proofs):</strong> Standard client proofs rely on elliptic-curve pairings and polynomial commitments (Chonk / UltraHonk). A quantum attacker could forge fake zero-knowledge proofs and mint arbitrary private tokens.</li>
-          <li><strong>Stolen accounts (account &amp; authorization signatures):</strong> Users sign transactions with ECDSA (P-256 / secp256k1) or Schnorr signatures on Grumpkin. A quantum computer recovers private signing keys directly from public keys.</li>
-          <li><strong>Broken transaction privacy (harvest-now, decrypt-later notes):</strong> Senders encrypt notes to recipients using Grumpkin Diffie-Hellman (ECDH) key exchange. Anyone recording L1 data today could decrypt historical private transfers once quantum computers arrive.</li>
-          <li><strong>Expensive or mismatched state hashing:</strong> Mainnet uses Poseidon2, a hash function optimized for 254-bit prime fields that belong to elliptic curves — making it needlessly expensive inside hash-based STARK VMs.</li>
-          <li><strong>Fake L1 rollup batches &amp; validator votes:</strong> Even though Aztec's epoch batch prover (ZisK) runs inside a STARK VM, its final step compresses the proof using an elliptic-curve wrapper on Ethereum, and validator committees sign batches with ECDSA.</li>
-          <li><strong>Validator peer-to-peer encryption:</strong> Standard node-to-node networking relies on elliptic-curve handshakes (X25519 + ECDSA).</li>
+          <li><strong>Fake private money (forged client ZK proofs):</strong> Standard client proofs rely on elliptic-curve pairings and polynomial commitments (Chonk / UltraHonk). A quantum attacker could forge fake proofs and mint arbitrary private tokens.</li>
+          <li><strong>Stolen accounts (account &amp; authorization signatures):</strong> Users sign transactions with ECDSA (P-256 / secp256k1) or Schnorr signatures on Grumpkin. A quantum computer recovers private keys from public keys.</li>
+          <li><strong>Broken transaction privacy (harvest-now, decrypt-later notes):</strong> Senders encrypt notes using Grumpkin ECDH key exchange, allowing historical data to be decrypted later.</li>
+          <li><strong>Expensive or mismatched state hashing:</strong> Mainnet uses Poseidon2, tuned for 254-bit prime curves rather than hash-based STARK VMs.</li>
+          <li><strong>Fake L1 rollup batches &amp; validator votes:</strong> Classical rollups compress batches inside an elliptic-curve wrapper on Ethereum, and committees sign blocks with ECDSA.</li>
+          <li><strong>Validator peer-to-peer encryption:</strong> Standard node-to-node transport relies on classical X25519 + ECDSA handshakes.</li>
         </ol>
       </section>
 
@@ -313,39 +332,39 @@
       <section id="how-it-works">
         <h2>3. How the Post-Quantum Replacement Works</h2>
         <p>
-          Instead of switching to complex lattice-based zero-knowledge systems that are still experimental, the team replaced every elliptic-curve building block with battle-tested symmetric cryptography (hash functions and NIST-standardized post-quantum primitives):
+          Rather than adopting experimental lattice-based zero-knowledge schemes, we replaced every elliptic-curve building block with hash-based STARKs, symmetric keyed BLAKE3 hashing, and NIST-standardized post-quantum primitives:
         </p>
         <div class="grid-2">
           <div class="card">
             <h3>1. New Proof Engine: leanVM (Hash-Based STARKs)</h3>
             <p>
-              Users' private Noir contracts are translated into programs for <strong>leanVM</strong> — a custom minimal virtual machine whose zero-knowledge proofs rely purely on <strong>BLAKE3 hashing</strong> and binary field math (no elliptic curves, no trusted setup).
+              Both Noir contracts (via <code>noir2lean</code>) and compiled Rust programs (via <code>rv2lean</code>) run on <strong>leanVM</strong> — our minimal VM using pure <strong>BLAKE3</strong> hashing, binary-field WHIR commitments, unconditional 32-bit ALU, native read-write memory with per-contract call isolation, and 256-bit <code>MULMOD</code> precompiles.
             </p>
           </div>
           <div class="card">
             <h3>2. New Signatures: SLH-DSA &amp; ML-DSA</h3>
             <p>
-              Instead of ECDSA/Schnorr, user accounts sign with <strong>SLH-DSA</strong> (a stateless hash-based signature standard using BLAKE3 inside user circuits), and network validators vote using <strong>ML-DSA</strong> or Keccak SLH-DSA.
+              User accounts sign with <strong>SLH-DSA</strong> (stateless hash-based signatures using BLAKE3 inside user circuits), and network validators vote using <strong>ML-DSA</strong> or Keccak SLH-DSA.
             </p>
           </div>
           <div class="card">
             <h3>3. New Note Encryption: Constrained ML-KEM-768</h3>
             <p>
-              To encrypt private notes safely, the sender encapsulates a shared secret using <strong>ML-KEM-768</strong> (NIST's post-quantum key-encapsulation standard). Crucially, the proof itself verifies the encapsulation math so a malicious sender cannot deliver corrupt garbage to burn a recipient's note.
+              Senders encapsulate a shared secret using <strong>ML-KEM-768</strong> (NIST FIPS 203), and the zero-knowledge proof itself checks the encapsulation math so a sender cannot corrupt a recipient's note.
             </p>
           </div>
           <div class="card">
-            <h3>4. New Rollup Verifier on Ethereum: Goldilocks^3 STARK</h3>
+            <h3>4. In-Node Aggregation &amp; Zero-ZisK zkVM Rollup</h3>
             <p>
-              Rather than wrapping the epoch batch proof in an elliptic-curve pairing contract on Ethereum, we compile a generalized <strong>Keccak-based STARK verifier directly into Ethereum Yul/Solidity</strong> (over a 192-bit Goldilocks cubic extension field for 128-bit quantum security).
+              Nodes recursively merge client proofs into smaller P2P trees concurrently via <code>ScopedPool</code>, and all 7 rollup stages (from private &amp; public transactions through checkpoint and epoch roots) run natively on our own zkVM instead of ZisK.
             </p>
           </div>
         </div>
 
         <div class="callout blue">
-          <div class="callout-title">Key Compiler Trick: Fast Native Crypto Units Inside One Canonical Contract</div>
+          <div class="callout-title">Key Compiler Win: Native Crypto Precompiles + Native Read-Write Memory</div>
           <p style="margin-bottom: 0;">
-            Writing ML-KEM-768 and SLH-DSA in generic smart contract opcodes produces massive circuits (over <strong>343,000 opcodes</strong> just for one handshake contract). Rather than splitting into incompatible contract versions, our compiler (<code>noir2lean</code>) recognizes special start/end markers in the compiled Noir contract, checks all constraints safely, and swaps those huge sections for hand-tuned, compact native loops inside leanVM — shrinking the handshake contract by <strong>138x (343,110 -&gt; 2,484 opcodes)</strong>.
+            Writing ML-KEM-768, SLH-DSA, or elliptic-curve / big-integer math directly in generic VM steps produces huge traces. Our compilers (<code>noir2lean</code> and <code>rv2lean</code>) lower hot math loops directly into native VM routines and <code>MULMOD256</code>/<code>INVMOD256</code> precompiles, while our new <strong><code>Op::RwMem</code> instruction with hardware-enforced <code>(cid, addr)</code> call isolation</strong> replaces slow write-once simulated memory — cutting token transfer cycles by <strong>8.85&times; (381,993 &rarr; 43,153 cycles)</strong>.
           </p>
         </div>
       </section>
@@ -354,13 +373,13 @@
       <section id="pipeline">
         <h2>
           <span>4. End-to-End Transaction Lifecycle</span>
-          <span class="pill accent">Click any box to see status &amp; caveats</span>
+          <span class="pill accent">Click any box to see live status &amp; caveats</span>
         </h2>
-        <p>Click through each stage of a private post-quantum transaction from a user's wallet all the way to Ethereum L1 settlement:</p>
+        <p>Click through each stage of a private post-quantum transaction from the user's browser all the way to Ethereum L1 settlement:</p>
 
         <div class="arch-wrap">
           <div class="svg-box">
-            <svg viewBox="0 0 800 390" width="100%" height="auto" role="img" aria-label="Simplified Post-Quantum Aztec Architecture">
+            <svg viewBox="0 0 800 390" width="100%" height="auto" role="img" aria-label="Post-Quantum Aztec Architecture">
               <defs>
                 <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
@@ -371,9 +390,9 @@
 
               <g class="node-box selected" data-node="contracts">
                 <rect x="14" y="32" width="175" height="72" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
-                <text x="26" y="54" font-size="13" font-weight="700" fill="#064e3b">Noir Smart Contracts</text>
-                <text x="26" y="72" font-size="11.5" fill="#065f46">Account + Token +</text>
-                <text x="26" y="88" font-size="11.5" fill="#065f46">Handshake Registry</text>
+                <text x="26" y="54" font-size="13" font-weight="700" fill="#064e3b">Noir / Rust Contracts</text>
+                <text x="26" y="72" font-size="11.5" fill="#065f46">Noir + Rust (rv2lean)</text>
+                <text x="26" y="88" font-size="11.5" fill="#065f46">SLH-DSA + ML-KEM-768</text>
               </g>
 
               <line x1="189" y1="68" x2="218" y2="68" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
@@ -381,26 +400,26 @@
               <g class="node-box" data-node="wallet">
                 <rect x="221" y="32" width="180" height="72" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
                 <text x="233" y="54" font-size="13" font-weight="700" fill="#064e3b">Private Execution</text>
-                <text x="233" y="72" font-size="11.5" fill="#065f46">Runs contract logic, builds</text>
-                <text x="233" y="88" font-size="11.5" fill="#065f46">tx nullifiers &amp; notes</text>
+                <text x="233" y="72" font-size="11.5" fill="#065f46">Per-call (cid, addr) isolation</text>
+                <text x="233" y="88" font-size="11.5" fill="#065f46">Builds notes &amp; nullifiers</text>
               </g>
 
               <line x1="401" y1="68" x2="430" y2="68" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
               <g class="node-box" data-node="compiler">
-                <rect x="433" y="32" width="175" height="72" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
-                <text x="445" y="54" font-size="13" font-weight="700" fill="#78350f">Compiler &amp; Prover</text>
-                <text x="445" y="72" font-size="11.5" fill="#92400e">Swaps in fast PQ math</text>
-                <text x="445" y="88" font-size="11.5" fill="#92400e">Proves (~395 KB proof)</text>
+                <rect x="433" y="32" width="175" height="72" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+                <text x="445" y="54" font-size="13" font-weight="700" fill="#064e3b">leanVM v7 Prover</text>
+                <text x="445" y="72" font-size="11.5" fill="#065f46">Always-on ALU + RwMem</text>
+                <text x="445" y="88" font-size="11.5" fill="#065f46">Flag-free canonical path</text>
               </g>
 
               <line x1="608" y1="68" x2="636" y2="68" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
               <g class="node-box" data-node="browser">
-                <rect x="639" y="32" width="147" height="72" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
-                <text x="650" y="54" font-size="13" font-weight="700" fill="#7f1d1d">Browser WASM</text>
-                <text x="650" y="72" font-size="11.5" fill="#991b1b">FIXING NOW:</text>
-                <text x="650" y="88" font-size="11.5" fill="#991b1b">Moving proving to web</text>
+                <rect x="639" y="32" width="147" height="72" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+                <text x="650" y="54" font-size="13" font-weight="700" fill="#064e3b">Browser WASM</text>
+                <text x="650" y="72" font-size="11.5" fill="#065f46">477 ms warm / 798 cold</text>
+                <text x="650" y="88" font-size="11.5" fill="#065f46">261.8 KB proof in Chrome</text>
               </g>
 
               <line x1="520" y1="104" x2="520" y2="148" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
@@ -410,29 +429,29 @@
 
               <g class="node-box" data-node="p2p">
                 <rect x="420" y="166" width="366" height="68" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
-                <text x="434" y="188" font-size="13" font-weight="700" fill="#064e3b">Encrypted PQ P2P &amp; Proof Verifier</text>
-                <text x="434" y="206" font-size="11.5" fill="#065f46">Hybrid ML-KEM transport + ML-DSA gossip auth</text>
-                <text x="434" y="222" font-size="11.5" fill="#065f46">Checks client STARK proof in ~31 ms (removing flag debt)</text>
+                <text x="434" y="188" font-size="13" font-weight="700" fill="#064e3b">PQ P2P + Concurrent Proof Aggregation</text>
+                <text x="434" y="206" font-size="11.5" fill="#065f46">Hybrid ML-KEM + ML-DSA + anti-DDoS ingress gate</text>
+                <text x="434" y="222" font-size="11.5" fill="#065f46">ScopedPool concurrent merges (~4.9–5.8/s per host)</text>
               </g>
 
               <line x1="420" y1="200" x2="392" y2="200" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
               <g class="node-box" data-node="sequencer">
                 <rect x="14" y="166" width="375" height="68" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
-                <text x="28" y="188" font-size="13" font-weight="700" fill="#78350f">Sequencer &amp; World State Trees</text>
-                <text x="28" y="206" font-size="11.5" fill="#92400e">Validates fees/nullifiers, updates BLAKE3 Merkle trees</text>
-                <text x="28" y="222" font-size="11.5" fill="#92400e">Prototype: in-memory today, no live public AVM execution yet</text>
+                <text x="28" y="188" font-size="13" font-weight="700" fill="#78350f">Parallel Sequencer &amp; World State Trees</text>
+                <text x="28" y="206" font-size="11.5" fill="#92400e">54.1 ms / 1,024 private txs (18,925 TPS) batch trees</text>
+                <text x="28" y="222" font-size="11.5" fill="#92400e">Remaining: persistent redb disk storage &amp; peer discovery</text>
               </g>
 
               <line x1="200" y1="234" x2="200" y2="286" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
-              <text x="14" y="276" font-size="11" font-weight="700" fill="#64748b">STEP 3: EPOCH BATCH PROVING &amp; ETHEREUM L1 SETTLEMENT</text>
+              <text x="14" y="276" font-size="11" font-weight="700" fill="#64748b">STEP 3: ZERO-ZISK ZKVM ROLLUP &amp; ETHEREUM L1</text>
 
               <g class="node-box" data-node="rollup">
                 <rect x="14" y="288" width="375" height="68" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
-                <text x="28" y="310" font-size="13" font-weight="700" fill="#78350f">Epoch Batch Prover (ZisK)</text>
-                <text x="28" y="328" font-size="11.5" fill="#92400e">Batches blocks &amp; committee attestations into one proof</text>
-                <text x="28" y="344" font-size="11.5" fill="#92400e">BLOCKER: Needs ~31 GB GPU for real Keccak L1 STARK output</text>
+                <text x="28" y="310" font-size="13" font-weight="700" fill="#78350f">7-Stage zkVM Rollup Prover (Zero ZisK)</text>
+                <text x="28" y="328" font-size="11.5" fill="#92400e">tx_base, public_tx, block, checkpoint &amp; epoch on leanVM</text>
+                <text x="28" y="344" font-size="11.5" fill="#92400e">checkpoint_root is ~21.5 s native; needs L1 finality wrapper</text>
               </g>
 
               <line x1="389" y1="322" x2="418" y2="322" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
@@ -441,17 +460,15 @@
                 <rect x="421" y="288" width="365" height="68" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
                 <text x="435" y="310" font-size="13" font-weight="700" fill="#1e3a8a">Ethereum L1 Rollup Verifier</text>
                 <text x="435" y="328" font-size="11.5" fill="#1d4ed8">On-chain Yul Keccak STARK + PQ committee verifier</text>
-                <text x="435" y="344" font-size="11.5" fill="#1d4ed8">Phase 1: keeps Ethereum EIP-4844 blobs as-is behind trait</text>
+                <text x="435" y="344" font-size="11.5" fill="#1d4ed8">Phase 1: keeps Ethereum EIP-4844 blobs behind interface</text>
               </g>
 
               <rect x="14" y="370" width="11" height="11" rx="2" fill="#ecfdf5" stroke="#059669"/>
-              <text x="30" y="380" font-size="11" fill="#475569">Working E2E</text>
-              <rect x="125" y="370" width="11" height="11" rx="2" fill="#eff6ff" stroke="#2563eb"/>
-              <text x="141" y="380" font-size="11" fill="#475569">Verified on local Ethereum</text>
-              <rect x="305" y="370" width="11" height="11" rx="2" fill="#fffbeb" stroke="#d97706"/>
-              <text x="321" y="380" font-size="11" fill="#475569">Working in parts / gaps remain</text>
-              <rect x="520" y="370" width="11" height="11" rx="2" fill="#fef2f2" stroke="#dc2626"/>
-              <text x="536" y="380" font-size="11" fill="#475569">Actively fixing now</text>
+              <text x="30" y="380" font-size="11" fill="#475569">Working E2E on Main</text>
+              <rect x="175" y="370" width="11" height="11" rx="2" fill="#eff6ff" stroke="#2563eb"/>
+              <text x="191" y="380" font-size="11" fill="#475569">Verified on Local Ethereum</text>
+              <rect x="365" y="370" width="11" height="11" rx="2" fill="#fffbeb" stroke="#d97706"/>
+              <text x="381" y="380" font-size="11" fill="#475569">Working; Testnet Productization Remains</text>
             </svg>
           </div>
           <div class="inspector" id="archInspector"></div>
@@ -467,7 +484,7 @@
               <tr>
                 <th>What It Protects</th>
                 <th>Classical (Vulnerable to Quantum)</th>
-                <th>Post-Quantum Replacement Used Here</th>
+                <th>Post-Quantum Replacement Landed on Main</th>
                 <th>Status Today</th>
               </tr>
             </thead>
@@ -475,7 +492,7 @@
               <tr>
                 <td><strong>State Trees, Note Hashes, Nullifiers</strong></td>
                 <td>Poseidon2 (tuned for BN254 curve)</td>
-                <td><strong>Keyed BLAKE3</strong> truncated to 253 bits (<code>pq1-fr</code>, 76 separated domains)</td>
+                <td><strong>Keyed BLAKE3</strong> truncated to 253 bits (<code>pq1-fr</code>, 76 separated domains) + batch-parallel insertion</td>
                 <td><span class="pill green">Complete</span></td>
               </tr>
               <tr>
@@ -487,32 +504,32 @@
               <tr>
                 <td><strong>Private Note Encryption &amp; Handshakes</strong></td>
                 <td>Grumpkin ECDH</td>
-                <td><strong>ML-KEM-768 (FIPS 203)</strong> proved directly inside the transaction circuit</td>
-                <td><span class="pill amber">Proved; de-flagging ALU</span></td>
+                <td><strong>ML-KEM-768 (FIPS 203)</strong> proved directly on flag-free <code>v7</code> unconditional ALU</td>
+                <td><span class="pill green">Flag-Free E2E</span></td>
               </tr>
               <tr>
                 <td><strong>User Privacy Proofs (Client ZK)</strong></td>
                 <td>Chonk / UltraHonk (BN254 pairings)</td>
-                <td><strong>leanVM STARK + WHIR</strong> over binary fields &amp; BLAKE3</td>
-                <td><span class="pill amber">Native ok; fixing Browser WASM</span></td>
+                <td><strong>leanVM STARK + WHIR</strong> with native <code>Op::RwMem</code> &amp; multi-threaded WASM SIMD128</td>
+                <td><span class="pill green">477 ms Warm in Chrome</span></td>
               </tr>
               <tr>
-                <td><strong>Node-to-Node Networking (P2P)</strong></td>
-                <td>X25519 + ECDSA (libp2p Noise)</td>
-                <td><strong>Hybrid X25519 + ML-KEM-768</strong> key exchange, <strong>ML-DSA / SLH-DSA</strong> auth</td>
-                <td><span class="pill green">Verified in integration tests</span></td>
+                <td><strong>Node P2P Networking &amp; Aggregation</strong></td>
+                <td>X25519 + ECDSA (libp2p Noise) &amp; unmerged gossips</td>
+                <td><strong>Hybrid X25519 + ML-KEM-768</strong>, <strong>ML-DSA / SLH-DSA</strong>, concurrent <code>ScopedPool</code> merges &amp; DDoS gate</td>
+                <td><span class="pill green">Verified E2E in Node</span></td>
               </tr>
               <tr>
-                <td><strong>Validator Committee Votes</strong></td>
-                <td>secp256k1 ECDSA <code>ecrecover</code> on L1</td>
-                <td>Keccak Merkle root + <strong>ML-DSA-44/65 or SLH-DSA</strong> signatures verified on L1</td>
-                <td><span class="pill green">Verified on local Ethereum</span></td>
+                <td><strong>Rollup &amp; Epoch Batch Proving</strong></td>
+                <td>External ZisK GPU prover + serial tx proofs</td>
+                <td><strong>7 dedicated leanVM zkVM rollup programs</strong> (private &amp; public txs, block/checkpoint/epoch)</td>
+                <td><span class="pill green">Zero-ZisK Proving Live</span></td>
               </tr>
               <tr>
-                <td><strong>Ethereum L1 Batch Proof Verifier</strong></td>
-                <td>BN254 pairing wrapper</td>
-                <td><strong>192-bit Goldilocks cubic-extension Keccak STARK</strong> in Yul Solidity</td>
-                <td><span class="pill amber">Contract verified; needs GPU prover</span></td>
+                <td><strong>Ethereum L1 Finality &amp; Validator Votes</strong></td>
+                <td>BN254 pairing + secp256k1 <code>ecrecover</code></td>
+                <td><strong>192-bit Goldilocks cubic-extension Keccak STARK</strong> Yul contract + ML-DSA/SLH-DSA committee</td>
+                <td><span class="pill blue">Verified Locally; L1 Finality Adapter Needed</span></td>
               </tr>
               <tr>
                 <td><strong>Ethereum Blob Data Availability</strong></td>
@@ -527,77 +544,113 @@
 
       <!-- 6. NUMBERS -->
       <section id="numbers">
-        <h2>6. Real Measured Proof Sizes &amp; Benchmarks</h2>
+        <h2>6. Real Measured Proof Sizes, Cycles &amp; Latency</h2>
         <p>
-          All numbers below are from real compiled Noir 1.0.0-rc.3 smart contracts executing together in a single transaction with no mocked cryptography:
+          All numbers below come directly from <code>--release</code> runs on canonical <code>aztec-zkvm/main</code> (dual-socket AMD EPYC / Headless Chromium <code>145.0.7632.6</code>):
         </p>
 
         <div class="grid-2">
           <div>
             <div class="bar-row">
-              <div class="bar-head"><span><strong>Standalone Account Auth Check</strong></span><span><strong>353 KB proof</strong> (~130k VM cycles)</span></div>
-              <div class="bar-track"><div class="bar-fill" style="width: 33.7%;"></div></div>
+              <div class="bar-head"><span><strong>Browser WASM <code>rv2lean</code> Token Transfer (Warm, 8w)</strong></span><span><strong>477 ms</strong> (798 ms cold, 261.8 KB)</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width: 24%;"></div></div>
             </div>
             <div class="bar-row">
-              <div class="bar-head"><span><strong>2-Call Transfer</strong> (Account -&gt; Token Transfer)</span><span><strong>396 KB proof</strong> (~193k VM cycles)</span></div>
-              <div class="bar-track"><div class="bar-fill" style="width: 37.8%;"></div></div>
+              <div class="bar-head"><span><strong>Native Token Transfer Before vs. After <code>Op::RwMem</code></strong></span><span><strong>333.4 ms</strong> (43,153 cyc, 8.85&times; fewer cyc)</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width: 17%;"></div></div>
             </div>
             <div class="bar-row">
-              <div class="bar-head"><span><strong>Full 3-Call Transfer</strong> (Account -&gt; Token -&gt; ML-KEM Handshake)</span><span><strong>395 KB proof</strong> (~552k VM cycles)</span></div>
-              <div class="bar-track"><div class="bar-fill" style="width: 37.7%;"></div></div>
+              <div class="bar-head"><span><strong>Native Account Auth Before vs. After <code>Op::RwMem</code></strong></span><span><strong>872.4 ms</strong> (410,823 cyc, 4.59&times; faster)</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width: 44%;"></div></div>
             </div>
             <div class="bar-row">
-              <div class="bar-head"><span><strong>Standalone Interactive Handshake</strong></span><span><strong>425 KB proof</strong> (~484k VM cycles)</span></div>
-              <div class="bar-track"><div class="bar-fill" style="width: 40.6%;"></div></div>
+              <div class="bar-head"><span><strong>Browser WASM 2-Call Noir Transfer (<code>s23_pq</code>, 16w)</strong></span><span><strong>1,444 ms</strong> (<code>t22_pq</code>: 1,470 ms 16w)</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width: 72%;"></div></div>
             </div>
             <div class="bar-row">
-              <div class="bar-head"><span><strong>Network Wire Limit per Transaction Proof</strong> (1 MiB)</span><span><strong>1,048 KB max</strong></span></div>
-              <div class="bar-track"><div class="bar-fill amber" style="width: 100%;"></div></div>
+              <div class="bar-head"><span><strong>Fast Parallel 1,024-Tx Private Block Assembly</strong></span><span><strong>54.1 ms</strong> (18,925 TPS, 9.48&times; faster)</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width: 10%;"></div></div>
             </div>
           </div>
 
           <div class="card">
-            <h3>Key Operational Performance</h3>
+            <h3>Verified Stack Performance Highlights</h3>
             <ul>
-              <li><strong>Proof verification time on a node:</strong> ~31 milliseconds native CPU.</li>
-              <li><strong>Total wire size of the full 3-call PQ transaction:</strong> ~400 KB (proof + public statement + logs).</li>
-              <li><strong>Fixed Privacy "Size Classes":</strong> To stop transaction proof sizes from leaking what private functions a user called, every proof is padded into one of 3 standard post-quantum shape buckets: Account Auth (small), ML-KEM Handshake (medium), or Full Composed Transaction (1M memory words, heavy arithmetic + ALU).</li>
-              <li><strong>Zero-ECC L1 Settlement Check:</strong> Execution traces on local Ethereum Anvil confirm 0 calls to elliptic-curve precompiles (<code>0x06</code>, <code>0x07</code>, <code>0x08</code>, <code>ecrecover</code>).</li>
-              <li><strong>Full Repository Test Suite:</strong> All 11 local CI test suites pass with zero failures across Rust crates, Noir contracts, node, rollup simulator, Foundry Solidity contracts, and end-to-end integration tests.</li>
+              <li><strong>Chromium WASM memory &amp; verify:</strong> <code>rv2lean</code> token transfer uses <code>122.9 MiB</code> WASM heap and verifies in <code>33–61 ms</code>.</li>
+              <li><strong>In-node 2&rarr;1 proof merging:</strong> <code>418.90 ms</code> (16T) / <code>482.88 ms</code> (8T) per <code>lib_mulmod</code> merge; <code>ScopedPool</code> sustains <strong><code>4.94–5.83 merges/s</code></strong> per 96-core host and compresses 16 XMSS proofs in <code>4,207 ms</code> (8T, down from <code>9,788 ms</code>).</li>
+              <li><strong>Fast private-only block production (<a href="rollup-redesign.html">Report</a>):</strong> World state <code>1,024</code>-tx update dropped <code>109.25 &rarr; 18.90 ms</code> (<code>54,171 TPS</code>); 64-tx rollup ZK-IOP dropped <code>17.15 s &rarr; 2.15 s</code> (<code>7.96&times;</code>); 256-tx (512 real proofs) runs in <code>7.02 s</code>.</li>
+              <li><strong>P-256 + big-int precompile (<code>rv2lean</code>):</strong> <code>p256_h256</code> drops to <code>5,073</code> cycles / <code>158.84 ms</code> after adding <code>Op::RwMem</code> + <code>MULMOD256</code>/<code>INVMOD256</code>; <code>p256_mulmod</code> drops <code>11.46&times;</code> (<code>62,806 &rarr; 5,482</code> cycles).</li>
+              <li><strong>Zero-ECC L1 Settlement Check:</strong> Local Ethereum Anvil execution traces confirm 0 elliptic-curve precompile calls (<code>0x06</code>, <code>0x07</code>, <code>0x08</code>, <code>ecrecover</code>).</li>
             </ul>
           </div>
         </div>
       </section>
 
-      <!-- 7. ACTIVE FIXES IN FLIGHT -->
+      <!-- 7. EIGHT LANDED UPGRADES -->
       <section id="active-fixes">
         <h2>
-          <span>7. Critical Cleanup &amp; Browser Proving Actively In Progress</span>
-          <span class="pill red">Fixing Two Major Tech-Debt Issues Now</span>
+          <span>7. What We Built &amp; Merged (PRs #62–#72 on Main)</span>
+          <span class="pill green">Independently Reviewed &amp; Landed</span>
         </h2>
         <p>
-          Honest self-critique from reviewing the codebase: two pieces of shortcuts/technical debt accumulated during rapid prototyping are being fixed right now in parallel:
+          Every major subsystem requested in this sprint was implemented in an isolated branch, reviewed by an independent G8 security reviewer, and squash-merged onto canonical <code>main</code>:
         </p>
         <div class="grid-2">
-          <div class="callout red" style="margin: 0;">
-            <div class="callout-title">Active Fix A — Killing Leftover Experimental Flags &amp; Making ALU Always-On</div>
+          <div class="card">
+            <h3><span class="pill green">#62 &amp; #72</span> Sub-1s Browser WASM Client Proving</h3>
             <p style="margin-bottom: 0;">
-              Earlier performance experiments left behind dozens of environment-variable toggles (<code>BAKE_*</code> flags). Worse, constrained ML-KEM handshakes require the VM's ALU (bitwise/shift arithmetic coprocessor) to be enabled via an experimental env toggle, while the node verifier simultaneously refused to run if any experimental toggle was set in the environment — forcing tests into ugly subprocess workarounds. <strong>Right now we are making the ALU unconditionally ON, deleting dead experimental switches, and ensuring one clean, flag-free post-quantum path works everywhere.</strong>
+              Compiled the full prover to WebAssembly Web Workers with pure WASM <code>simd128</code> kernels (<code>GF(2^128)</code>, BLAKE3, WHIR, GKR), stack-allocated Knuth-D <code>div_rem_u576_by_u256</code> (cutting <code>Build q_int</code> from <code>60.7 ms</code> to <code>1.7–2.7 ms</code>), tight <code>t22_pq</code> SizeClass (id <code>17</code>), and <code>noir2lean</code> constant folding. Real Chromium benchmarks hit <strong>477 ms warm / 798 ms cold</strong> on <code>rv2lean</code> transfers.
             </p>
           </div>
-          <div class="callout red" style="margin: 0;">
-            <div class="callout-title">Active Fix B — Shipping Real PQ Client Proving Inside the Browser</div>
+          <div class="card">
+            <h3><span class="pill green">#63 &amp; leanVM#121</span> Flag Cleanup &amp; Unconditional v7 ALU</h3>
             <p style="margin-bottom: 0;">
-              Previously, only low-level VM bindings compiled to multi-threaded WebAssembly; our actual Aztec transaction compiler (<code>noir2lean</code>), prover wrapper, and wallet compiled out proving on browser targets (<code>#[cfg(not(target_arch = "wasm32"))]</code>), forcing real Noir contract proofs to run natively on desktop/server CPUs. <strong>Client proving must work in a user's browser. Right now we are compiling the full PQ compiler + prover stack to WebAssembly Web Workers and running real PQ transaction proofs inside headless Chromium.</strong>
+              Deleted leftover <code>BAKE_ALU*</code>, <code>BAKE_D2*</code>, and <code>BAKE_PQ1_TX</code> experimental runtime toggles, promoted the 32-bit ALU to always-on unconditionally across prover and verifier, and bumped <code>PROTOCOL_VERSION = 7</code> across both repos.
+            </p>
+          </div>
+          <div class="card">
+            <h3><span class="pill green">#66</span> Rust-to-zkVM Compiler + <code>MULMOD</code> Precompiles</h3>
+            <p style="margin-bottom: 0;">
+              Built <code>compiler/rv2lean</code> translating Rust <code>rv32im</code> binaries to leanVM opcodes with typed <code>MULMOD256</code> / <code>INVMOD256</code> precompile handles so cryptographic big-integer &amp; P-256 math compile cleanly to native VM coprocessor calls.
+            </p>
+          </div>
+          <div class="card">
+            <h3><span class="pill green">#67</span> Native RW Memory &amp; Per-Call Isolation</h3>
+            <p style="margin-bottom: 0;">
+              Designed and shipped <code>Op::RwMem</code> (offline memory checking sorted lexicographically by <code>(cid, addr, clk)</code>) with native hardware-checked call isolation across smart contract contexts. Cut <code>aztec_token_transfer</code> cycles <strong>8.85&times;</strong> and proof bytes from <code>399.3 KB &rarr; 349.4 KB</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3><span class="pill green">#65 &amp; #69</span> In-Node Proof Aggregation &amp; DDoS Defense</h3>
+            <p style="margin-bottom: 0;">
+              Removed the global <code>PROVING</code> mutex, isolated prover TLS state cleanly per <code>ScopedPool</code> task, wired off-loop proof verification, pre-spawn ingress rate limits (<code>TxIngressLimiter</code> / <code>precheck_agg_ingress</code>), a <code>4096</code>-entry replay cache, and fee-ranked mempool scheduling to block aggregation amplification DDoS attacks.
+            </p>
+          </div>
+          <div class="card">
+            <h3><span class="pill green">#68</span> Fast Parallel Private-Only Blocks (<a href="rollup-redesign.html">Details</a>)</h3>
+            <p style="margin-bottom: 0;">
+              Identified and eliminated 5 serialization bottlenecks using bottom-up parallel Merkle splicing, sort-once nullifier linked-list insertion, <code>Arc</code> lazy snapshots, and a 24&times;2-thread prover pool — assembling 1,024-tx private blocks in <strong>54.1 ms (9.48&times; faster)</strong> with bit-identical roots.
+            </p>
+          </div>
+          <div class="card">
+            <h3><span class="pill green">#64 &amp; #70</span> Complete Zero-ZisK zkVM Rollup</h3>
+            <p style="margin-bottom: 0;">
+              Replaced all ZisK rollup logic with 7 dedicated native zkVM programs (<code>tx_base_rollup</code>, <code>public_tx_base_rollup</code>, <code>block_merge</code>, <code>block_root</code>, <code>checkpoint_root</code>, <code>checkpoint_merge</code>, <code>epoch_root</code>) using cryptographic cross-stage commitment binding inside <code>ZkvmEpochProverBackend</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3><span class="pill green">#71 &amp; leanVM#122</span> Stage-3 Multi-Class ZK Aggregation Sync</h3>
+            <p style="margin-bottom: 0;">
+              Synchronized <code>stage3_guest.py</code> across both repositories (<code>c20+c20</code> and <code>c21+c21</code> recursive children), enforcing strict 60-bit <code>S3_BLINDER_BITS</code>, binding all 4 <code>S3_CLS_COUNTS</code> scalars, tightening <code>decode_side</code> bounds, and hardening bytecode/mask validation.
             </p>
           </div>
         </div>
       </section>
 
-      <!-- 8. REAL BLOCKERS TO PUBLIC TESTNET -->
+      <!-- 8. REMAINING GAPS TO PUBLIC TESTNET -->
       <section id="blockers">
-        <h2>8. Complete List of What Still Blocks a Public Phase-1 PQ Testnet</h2>
-        <p>Once the two active fixes above land, here are the remaining concrete tasks between today's working devnet stack and launching a public multi-node testnet:</p>
+        <h2>8. Honest Remaining Gaps Before Launching a Public Testnet</h2>
+        <p>With the core cryptography, browser prover, in-node aggregation, and zkVM rollup landed cleanly on <code>main</code>, here are the concrete remaining tasks between today's stack and an open public testnet:</p>
 
         <div class="table-wrap">
           <table>
@@ -605,52 +658,45 @@
               <tr>
                 <th>#</th>
                 <th>Area</th>
-                <th>What Exists Today</th>
-                <th>What Is Still Missing for a Public Testnet</th>
-                <th>Owner / Dependency</th>
+                <th>What Exists Today on <code>main</code></th>
+                <th>What Still Remains for a Public Testnet</th>
+                <th>Owner / Scope</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>1</strong></td>
-                <td><strong>L1 Rollup Prover (GPU Hardware)</strong></td>
-                <td>Rust verifier &amp; Solidity Yul STARK verifier both work and pass tests with synthetic/fixture proofs.</td>
-                <td>Upstream ZisK C++/CUDA prover needs Keccak final-layer GPU kernels benchmarked and enabled so real epoch batches emit valid L1 Keccak STARK proofs.</td>
-                <td>Requires ~31 GB VRAM GPU host</td>
-              </tr>
-              <tr>
-                <td><strong>2</strong></td>
-                <td><strong>Universal Contract Compilation</strong></td>
-                <td>Multi-call transactions compile a combined bytecode specialized for that exact call tree (~98k VM instructions).</td>
-                <td>On a permissionless testnet where arbitrary contracts call each other dynamically, individual contracts should compile once independently (<code>emit_r4</code>), which currently rejects unmodified Aztec contracts pending ABI alignment.</td>
+                <td><strong>Universal Contract Compilation &amp; Final Env Gate</strong></td>
+                <td>Multi-call Noir &amp; Rust contracts prove cleanly E2E; runtime <code>BAKE_ALU*</code> switches are gone.</td>
+                <td>Align standalone per-contract ABI compilation (<code>emit_r4</code>) for arbitrary unmodified Aztec contracts, remove the remaining <code>BAKE_VM_STATE=1</code> rev-4 gate, and scrub stale <code>BAKE_ALU=1</code> comments from docs/docstrings.</td>
                 <td>Compiler + Contracts</td>
               </tr>
               <tr>
-                <td><strong>3</strong></td>
-                <td><strong>PQ Proof Aggregation in Epoch Rollup</strong></td>
-                <td>ZisK epoch program merges plain legacy proofs; a 2-child ZK-IOP proof merger for small test classes just passed its core tests.</td>
-                <td>Extend the ZK-IOP recursive merger to cover the production PQ size classes and wire it into the node's prover pipeline.</td>
-                <td>VM / Rollup</td>
+                <td><strong>2</strong></td>
+                <td><strong>Checkpoint Latency &amp; L1 Finality Bridge</strong></td>
+                <td>All 7 zkVM rollup stages prove and verify locally with zero ZisK; Solidity <code>Pil2StarkVerifier.sol</code> works locally for Goldilocks Keccak STARKs.</td>
+                <td>Connect the new zkVM <code>epoch_root</code> proof to an L1 finality wrapper/verifier compatible with <code>Pil2StarkVerifier.sol</code>, and optimize <code>checkpoint_root</code> (currently <code>~21.5 s</code> / <code>19.17M</code> cycles native for full 4,096-field EIP-4844 blobs).</td>
+                <td>Rollup / L1 Bridge</td>
               </tr>
               <tr>
-                <td><strong>4</strong></td>
-                <td><strong>Production Node Operations</strong></td>
-                <td>Single <code>aztec-pq-node</code> binary runs RPC, encrypted PQ P2P, mempool, and Anvil settlement tests.</td>
-                <td>Wire persistent disk storage (<code>redb</code>) into world state (in-memory only today), add automatic peer discovery (static peer list today), wire live public-contract execution into the sequencer, and add multi-validator leader rotation.</td>
+                <td><strong>3</strong></td>
+                <td><strong>Production Node Persistence &amp; Discovery</strong></td>
+                <td><code>aztec-pq-node</code> runs RPC, PQ P2P, concurrent proof aggregation, DDoS ingress gating, parallel private block production, and Anvil settlement tests.</td>
+                <td>Swap in-memory Merkle maps for persistent <code>redb</code> disk storage, add dynamic peer discovery (static peer list today), connect live public-contract execution directly inside the block builder's public tail lane, and enable multi-validator leader rotation.</td>
                 <td>Node Engineering</td>
               </tr>
               <tr>
-                <td><strong>5</strong></td>
+                <td><strong>4</strong></td>
                 <td><strong>Developer Tooling &amp; TypeScript SDK</strong></td>
-                <td>Rust wallet &amp; contract tests work; browser WASM proving in progress.</td>
-                <td>Expose a clean TypeScript / <code>@aztec/aztec.js</code> developer experience and contract deployment flow talking to the Rust node RPC.</td>
+                <td>Browser WASM prover runs at sub-1s in Chromium and Rust PXE wallet tests pass.</td>
+                <td>Package a clean TypeScript / <code>@aztec/aztec.js</code> SDK with browser proof-worker wrappers, key management, and contract deployment talking to the Rust node RPC.</td>
                 <td>Client / SDK</td>
               </tr>
               <tr>
-                <td><strong>6</strong></td>
-                <td><strong>External Cryptography Audit</strong></td>
-                <td>Internal automated security reviews + comprehensive negative refusal test suites on every PR.</td>
-                <td>Third-party formal cryptographic &amp; security audit across <code>leanVM</code>, <code>noir2lean</code>, <code>Pil2StarkVerifier.sol</code>, and <code>AZP2P1</code>.</td>
+                <td><strong>5</strong></td>
+                <td><strong>Independent External Cryptography Audit</strong></td>
+                <td>Every PR passed internal G8 cryptographic soundness reviews and comprehensive negative refusal tests.</td>
+                <td>Formal third-party security audit across <code>leanVM</code> (<code>Op::RwMem</code>, <code>stage3_guest.py</code>), <code>noir2lean</code>, <code>rv2lean</code>, <code>zkvm-rollup</code>, <code>Pil2StarkVerifier.sol</code>, and <code>AZP2P1</code>.</td>
                 <td>External Audit</td>
               </tr>
             </tbody>
@@ -665,35 +711,33 @@
           <div class="card">
             <h3>Key Terms Explained</h3>
             <ul>
-              <li><strong>Noir / ACIR:</strong> Aztec's smart contract programming language (Noir) compiles down to an intermediate list of arithmetic constraints called ACIR.</li>
-              <li><strong>PXE (Private Execution Environment):</strong> The user-side runtime (wallet + database + prover) that executes private functions locally without leaking secrets to the network.</li>
-              <li><strong>STARK / WHIR:</strong> A hash-based zero-knowledge proof family that does not use elliptic curves and needs no trusted setup, making it post-quantum secure.</li>
-              <li><strong>leanVM:</strong> Our custom minimal zero-knowledge virtual machine tuned for BLAKE3 hashing and fast recursive verification.</li>
-              <li><strong>ALU Coprocessor:</strong> Hardware-like arithmetic/bitwise lookup tables inside the VM (32-bit addition, AND, bit shifts) used heavily by lattice math like ML-KEM-768.</li>
-              <li><strong>SLH-DSA / ML-DSA / ML-KEM:</strong> NIST's standardized post-quantum signature and encryption schemes (FIPS 205, 204, and 203).</li>
-              <li><strong>ZisK:</strong> The STARK VM that proves entire Aztec rollup epochs (batches of blocks and public AVM executions) on a GPU server.</li>
+              <li><strong>Noir / ACIR &amp; Rust / <code>rv2lean</code>:</strong> Two ways to target <code>leanVM</code>: Aztec smart contracts written in Noir (compiled by <code>noir2lean</code>) or Rust <code>rv32im</code> binaries (transpiled by <code>rv2lean</code> with native 256-bit <code>MULMOD</code> precompiles).</li>
+              <li><strong><code>Op::RwMem</code> &amp; <code>(cid, addr)</code> Isolation:</strong> Native read-write RAM checked via a sorted Permutation/Offline Memory Argument tagged by Contract Context ID (<code>cid</code>), giving private calls hardware-like speed and memory firewalls.</li>
+              <li><strong>STARK / WHIR:</strong> A hash-based zero-knowledge proof family that avoids elliptic curves and trusted setups, giving post-quantum security.</li>
+              <li><strong><code>ScopedPool</code> &amp; In-Node Aggregation:</strong> Worker-isolated thread pool allowing nodes to verify and recursively merge multiple user proofs simultaneously while resisting adversarial DDoS floods.</li>
+              <li><strong>Zero-ZisK zkVM Rollup:</strong> Seven dedicated native leanVM programs executing transactions, Merkle updates, blobs, checkpoints, and epoch proofs without relying on ZisK GPUs.</li>
             </ul>
           </div>
           <div class="card">
             <h3>Where Code Lives in <code>AztecProtocol/aztec-zkvm</code></h3>
             <ul>
-              <li><code>vm/</code> — Core <code>leanVM</code> prover, verifier, size classes, WebAssembly bindings (<code>vm/bindings/zkvm-js</code>), and node verifier.</li>
-              <li><code>compiler/noir2lean/</code> — Translates Noir ACIR contracts into <code>leanVM</code> programs and injects fast ML-KEM &amp; SLH-DSA units.</li>
-              <li><code>noir/</code> — Aztec mainnet v6.1.0 contracts &amp; standard library with PQ accounts, handshakes, and <code>pq1-fr</code> hashing layered on top.</li>
-              <li><code>client/</code> — Rust PXE wallet, executor, sync, and prover crates.</li>
-              <li><code>node/</code> — Rust node binary (<code>aztec-pq-node</code>), hybrid PQ P2P, mempool, world state, sequencer, and L1 bridge.</li>
-              <li><code>rollup/</code> &amp; <code>l1/</code> — Epoch rollup guest (<code>aztec-epoch-leanvm</code>), AVM simulator, and Solidity Yul STARK verifier (<code>Pil2StarkVerifier.sol</code>).</li>
+              <li><code>vm/</code> — Core <code>leanVM</code> prover, verifier, Stage-3 aggregation, WASM SIMD128 bindings (<code>vm/bindings/zkvm-js</code>), and node verifier.</li>
+              <li><code>compiler/</code> — <code>noir2lean/</code> (ACIR + ML-KEM/SLH-DSA precompiles) and <code>rv2lean/</code> (Rust RV32IM transpiler + <code>MULMOD256</code>).</li>
+              <li><code>noir/</code> &amp; <code>client/</code> — Aztec v6.1.0 PQ contracts, Rust PXE wallet, executor, sync, and prover crates.</li>
+              <li><code>node/</code> — <code>aztec-pq-node</code>, hybrid PQ P2P, DDoS ingress gate, fee-ranked mempool, parallel world state, sequencer, and L1 bridge.</li>
+              <li><code>rollup/</code> &amp; <code>l1/</code> — All 7 zkVM rollup programs (<code>rollup/zkvm-rollup/</code>), AVM bridge, and Ethereum Yul verifier (<code>Pil2StarkVerifier.sol</code>).</li>
             </ul>
           </div>
         </div>
 
         <details>
-          <summary>Technical Reference Appendix: Current Git Commits &amp; CI Summary (Click to expand)</summary>
+          <summary>Technical Reference Appendix: Canonical Git Commits &amp; Post-Merge Suite Counts (Click to expand)</summary>
           <p style="margin-top: 10px;">
-            <strong>Repositories:</strong> <code>AztecProtocol/aztec-zkvm</code> (main @ <code>bb629f4f</code>) and <code>AztecProtocol/leanVM-bake</code> (main @ <code>ada2e801bb</code>). Both share byte-identical VM size-class parameters.
+            <strong>Canonical Repositories:</strong> <code>AztecProtocol/aztec-zkvm</code> (<code>main @ 2fbce30b</code>, <strong>0 open PRs</strong>) and <code>AztecProtocol/leanVM-bake</code> (<code>main @ 75e950a5ba</code>, PR #122 merged &amp; synced).
           </p>
           <p style="margin-bottom: 0;">
-            <strong>Latest verified local CI run on <code>aztec-zkvm @ bb629f4f</code>:</strong> All 11 stages exited <code>0</code> with 0 failures (<code>rust</code> 642 tests, <code>node</code> 59 tests, <code>node-full</code> 139 tests, <code>noir2lean</code> 47 tests, <code>noir</code> 46 tests, <code>client</code> 130 tests, <code>rollup</code> 191 tests, <code>pubexec</code> 153 tests, <code>l1</code> 31 Foundry + 11 Rust tests, <code>js</code> 4 tests + TypeScript build, <code>e2e</code> 199 tests across real Noir proofs + Anvil settlement).
+            <strong>Post-merge <code>--release</code> verification on <code>aztec-zkvm @ 2fbce30b</code> (701 passed, 0 failed, 30 ignored child/probe helpers):</strong>
+            <code>verifier</code> default <code>132/0</code>, <code>verifier --features b3-lc</code> <code>132/0</code>, <code>experimental_parallel</code> <code>17/0</code>, <code>experimental_lean_vm_core</code> (<code>rw_mem</code> <code>3/0</code>, <code>rw_mem_vm</code> <code>2/0</code>, <code>zk_class</code> <code>1/0</code>+1 ign, <code>zk_pq_class</code> <code>1/0</code>+1 ign), <code>turbo-agg-verifier</code> <code>11/0</code>, <code>turbo-aggregator</code> <code>9/0</code>, <code>rv2lean</code> <code>6/0</code>, <code>zkvm-rollup</code> <code>12/0</code>, <code>node-mempool</code> <code>20/0</code>, <code>node-p2p</code> <code>25/0</code>, <code>node-prover</code> <code>18/0</code>, <code>node-runner</code> <code>20/0</code> (incl. <code>in_node_agg_e2e</code> <code>5/0</code> &amp; <code>pq_l1_settlement</code> <code>2/0</code>), <code>node-world-state</code> <code>19/0</code>, <code>node_verifier</code> <code>48/0</code>, <code>zkdsl_compiler</code> <code>161/0</code>, and <code>aggregation --features signers-cache</code> <code>64/0</code> (+28 ign).
           </p>
         </details>
       </section>
@@ -722,58 +766,58 @@
         contracts: {
           badge: 'Working E2E',
           badgeClass: 'green',
-          title: 'Noir Smart Contracts (Aztec v6.1.0 + PQ)',
-          desc: 'Standard Aztec contracts written in Noir using SLH-DSA account signatures, keyed BLAKE3 hashing, and constrained ML-KEM-768 encryption. Special compiler markers let the exact same contract work in standard Noir checks and compile efficiently for leanVM.',
-          caveat: 'Works cleanly today with Noir 1.0.0-rc.3.'
+          title: 'Noir & Rust Smart Contracts (rv2lean + noir2lean)',
+          desc: 'Supports both Noir smart contracts (using SLH-DSA, keyed BLAKE3, and ML-KEM-768) and general Rust programs transpiled via rv2lean with native 256-bit MULMOD/INVMOD precompiles.',
+          caveat: 'Multi-call Noir & Rust contracts prove E2E today; standalone per-contract ABI alignment (emit_r4) remains for permissionless contract upgrades.'
         },
         wallet: {
-          badge: 'Working E2E Native',
+          badge: 'Working E2E',
           badgeClass: 'green',
-          title: 'Private Execution & Transaction Building',
-          desc: 'Runs the user smart contracts locally without sending private inputs anywhere, resolves recipient handshakes, squashes temporary notes within the same transaction, and formats the public transaction statement.',
-          caveat: 'Logic runs in Rust & compiles to WebAssembly, while live browser transaction proving is being wired now.'
+          title: 'Private Execution & Per-Call (cid, addr) Isolation',
+          desc: 'Runs smart contracts locally on user devices with native Op::RwMem hardware-enforced context isolation between smart contract calls, producing private notes and nullifiers.',
+          caveat: 'Works across native & browser targets; TypeScript @aztec/aztec.js SDK packaging remains.'
         },
         compiler: {
-          badge: 'Cleaning Up Flags Now',
-          badgeClass: 'amber',
-          title: 'noir2lean Compiler & Prover',
-          desc: 'Replaces ~343,000 generic circuit opcodes with compact native leanVM routines for ML-KEM and SLH-DSA, composes multi-call transactions, and produces a ~395 KB STARK proof.',
-          caveat: 'Currently removing leftover experimental flags (making ALU always-on) and moving this compiler+prover to run inside the browser.'
+          badge: 'Clean v7 Path',
+          badgeClass: 'green',
+          title: 'Unconditional leanVM v7 Compiler & Prover',
+          desc: 'Always-on 32-bit ALU, Op::RwMem (cutting token transfer cycles 8.85x), flag-free verification under PROTOCOL_VERSION = 7, and Stage-3 multi-class recursive ZK aggregation.',
+          caveat: 'All BAKE_ALU* runtime flags are deleted; one rev-4 BAKE_VM_STATE=1 multi-call switch and stale doc comments remain to scrub.'
         },
         browser: {
-          badge: 'Active Fix In Flight',
-          badgeClass: 'red',
+          badge: 'Sub-1s in Chromium',
+          badgeClass: 'green',
           title: 'In-Browser WebAssembly Client Proving',
-          desc: 'Client-side privacy only holds if users prove inside their own browsers. We are compiling the full compiler + prover pipeline to multi-threaded WebAssembly Web Workers and benchmarking real PQ transfers inside Chromium.',
-          caveat: 'Must run cleanly inside Chromium WASM memory limits.'
+          desc: 'Full prover compiled to multi-threaded WebAssembly Web Workers with pure WASM simd128 across GF(2^128), BLAKE3, WHIR, and GKR, stack Knuth-D division, and t22_pq size class.',
+          caveat: 'Verified in Headless Chromium 145: 477 ms warm / 798 ms cold (rv2lean token transfer, 8 workers, 122.9 MiB heap, 261.8 KB proof, 33-61 ms verify); Noir 2-call s23_pq runs in 1,444 ms (16w).'
         },
         p2p: {
-          badge: 'Verified E2E',
+          badge: 'Verified E2E in Node',
           badgeClass: 'green',
-          title: 'Encrypted PQ Networking & Strict Verification',
-          desc: 'Nodes communicate over hybrid post-quantum encrypted channels (X25519 + ML-KEM-768 + ML-DSA/SLH-DSA), reject outdated classical downgrade attempts, and verify client STARK proofs in ~31 ms.',
+          title: 'PQ P2P Networking & Concurrent In-Node Aggregation',
+          desc: 'Hybrid X25519 + ML-KEM-768 transport with ML-DSA/SLH-DSA auth, off-loop verification, ScopedPool concurrent 2->1 proof merges (4.94-5.83 merges/s per host), 4096-entry replay cache, and pre-spawn DDoS rate limiting.',
           caveat: 'Uses static peer configuration today; needs automatic peer discovery for an open public network.'
         },
         sequencer: {
-          badge: 'Prototype Skeleton',
+          badge: '9.48x Parallel Fast-Lane',
           badgeClass: 'amber',
-          title: 'Sequencer & World State Trees',
-          desc: 'Tracks note hashes, nullifiers, and public state using keyed BLAKE3 Merkle trees and packages transactions into L2 blocks.',
-          caveat: 'Stores trees in RAM right now (disk DB needed) and does not yet execute live public AVM contract calls during block building.'
+          title: 'Parallel Sequencer & World State Trees',
+          desc: 'Batch-parallel note tree splicing and sort-once nullifier insertion build 1,024-tx private blocks in 54.1 ms (18,925 TPS) with bit-identical Merkle roots.',
+          caveat: 'Stores trees in RAM today (persistent redb disk storage needed) and needs live public AVM execution wired into the sequential tail lane.'
         },
         rollup: {
-          badge: 'Needs GPU Hardware',
+          badge: 'Zero ZisK Live',
           badgeClass: 'amber',
-          title: 'ZisK Epoch Rollup Batch Prover',
-          desc: 'Executes an entire epoch of L2 blocks and PQ validator committee attestations inside ZisK to produce a single validity proof for Ethereum.',
-          caveat: 'Needs a ~31 GB VRAM GPU host to run C++/CUDA Keccak prover kernels instead of CPU test fixtures, plus epoch aggregation support for PQ client classes.'
+          title: '7-Stage Native zkVM Rollup Prover',
+          desc: 'Replaces all ZisK rollup stages (tx_base, public_tx_base, block_merge, block_root, checkpoint_root, checkpoint_merge, epoch_root) with native cryptographically bound leanVM programs.',
+          caveat: 'All 7 stages prove cleanly on CPUs today with zero ZisK dependencies; 4,096-field EIP-4844 checkpoint_root takes ~21.5 s native and still needs optimization plus L1 finality adapter wiring.'
         },
         l1: {
-          badge: 'Verified on Local Ethereum',
+          badge: 'Verified Locally',
           badgeClass: 'blue',
           title: 'Ethereum L1 Verifier & EIP-4844 Blobs',
-          desc: 'Verifies the 192-bit Goldilocks Keccak STARK batch proof and PQ validator committee signatures on Ethereum with zero elliptic-curve pairing precompiles.',
-          caveat: 'Phase 1 intentionally keeps Ethereum EIP-4844 blobs as-is behind an isolated trait boundary.'
+          desc: 'Verifies Goldilocks Keccak STARK batch proofs and PQ validator committee signatures on Ethereum with zero elliptic-curve pairing precompiles.',
+          caveat: 'Phase 1 intentionally keeps Ethereum EIP-4844 blobs behind an isolated interface; next step is connecting the new zero-ZisK epoch_root proof into this L1 settlement verifier.'
         }
       };
 

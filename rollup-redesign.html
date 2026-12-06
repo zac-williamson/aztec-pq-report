@@ -242,7 +242,7 @@
           <strong>The question:</strong> When a block contains <em>only private transactions</em> (no public contract calls), transactions never modify shared public state against each other. In theory, a multi-core block producer should process and prove the entire block in parallel in milliseconds. In practice, Aztec's existing block builder and rollup pipeline forced almost every step into a strict one-by-one queue.
         </p>
         <p>
-          We profiled every step from mempool selection to Merkle-tree state updates and zero-knowledge rollup proving, redesigned the pipeline around batch-parallel state transitions and isolated multi-worker proving, and built a working prototype in <a href="https://github.com/AztecProtocol/aztec-zkvm/pull/68" target="_blank" rel="noopener"><code>AztecProtocol/aztec-zkvm#68</code></a> (currently undergoing independent security review) that produces <strong>bit-for-bit identical Merkle roots</strong> to the sequential implementation.
+          We profiled every step from mempool selection to Merkle-tree state updates and zero-knowledge rollup proving, redesigned the pipeline around batch-parallel state transitions and isolated multi-worker proving, and landed the implementation in <a href="https://github.com/AztecProtocol/aztec-zkvm/pull/68" target="_blank" rel="noopener"><code>AztecProtocol/aztec-zkvm#68</code></a> (<strong>merged on <code>main</code></strong>, alongside full ZisK rollup replacement <a href="https://github.com/AztecProtocol/aztec-zkvm/pull/70" target="_blank" rel="noopener"><code>#70</code></a>), producing <strong>bit-for-bit identical Merkle roots</strong> to the sequential implementation.
         </p>
 
         <div class="grid-3" style="margin-top: 16px;">
@@ -310,23 +310,23 @@
         <ol>
           <li>
             <strong>One-by-one "Spent Ticket" (Nullifier) Linked-List Hashing — Plus an O(N&sup2;) Lookup Bug:</strong><br/>
-            Aztec prevents double-spending using an <em>Indexed Merkle Tree</em> where each spent ticket (nullifier) stores a pointer to the next-largest spent ticket (`low_leaf.next_key`). Inserting one ticket requires updating its predecessor's pointer (rehashing 42 levels up to the tree root) and appending the new leaf (another 42 levels). Doing this one-by-one for <code>4,096</code> nullifiers caused <strong><code>344,064</code> sequential hashes</strong>! Worse, the rollup reference tree (`IndexedNullifierTree::find_low_leaf`) scanned leaves linearly, creating an $O(N^2)$ slowdown (`415.96 ms` just for witness generation at 1,024 txs).
+            Aztec prevents double-spending using an <em>Indexed Merkle Tree</em> where each spent ticket (nullifier) stores a pointer to the next-largest spent ticket (<code>low_leaf.next_key</code>). Inserting one ticket requires updating its predecessor's pointer (rehashing 42 levels up to the tree root) and appending the new leaf (another 42 levels). Doing this one-by-one for <code>4,096</code> nullifiers caused <strong><code>344,064</code> sequential hashes</strong>! Worse, the rollup reference tree (<code>IndexedNullifierTree::find_low_leaf</code>) scanned leaves linearly, creating an <em>O</em>(<em>N</em>&sup2;) slowdown (<code>415.96 ms</code> just for witness generation at 1,024 txs).
           </li>
           <li>
-            <strong>One-by-one Note Hash Tree Re-Hashing (`172,032` Hashes Instead of `~4,138`):</strong><br/>
+            <strong>One-by-one Note Hash Tree Re-Hashing (<code>172,032</code> Hashes Instead of <code>~4,138</code>):</strong><br/>
             Appending <code>4,096</code> new encrypted notes one leaf at a time walked all <code>42</code> tree levels up to the root every single time—recomputing the upper parent hashes thousands of times redundantly, rather than hashing the <code>4,096</code>-leaf subtree bottom-up once in parallel and updating the shared trunk once.
           </li>
           <li>
             <strong>Per-Transaction Fee Updates in Public Storage:</strong><br/>
-            Even when 1,024 transactions paid fees, deducting fees transaction-by-transaction wrote to the height-40 `PublicData` tree one slot at a time instead of aggregating total fee deductions per payer and credits for the block producer once per block.
+            Even when 1,024 transactions paid fees, deducting fees transaction-by-transaction wrote to the height-40 <code>PublicData</code> tree one slot at a time instead of aggregating total fee deductions per payer and credits for the block producer once per block.
           </li>
           <li>
             <strong>Chained Rollup Proofs + Thread-Pool Contention on Tiny Circuits:</strong><br/>
-            Each `tx_base_rollup` proof took the running state snapshot output by the previous transaction (`start_snapshots -> end_snapshots`), forcing witness generation into a serial chain. Even more surprisingly, our prover fanned every tiny ~16,431-cycle transaction proof across all <strong>96 cores</strong> simultaneously—so cross-socket synchronization made one proof <strong>slower on 96 cores (`175 ms`) than on 4 cores (`152 ms`)</strong>!
+            Each <code>tx_base_rollup</code> proof took the running state snapshot output by the previous transaction (<code>start_snapshots -> end_snapshots</code>), forcing witness generation into a serial chain. Even more surprisingly, our prover fanned every tiny ~16,431-cycle transaction proof across all <strong>96 cores</strong> simultaneously—so cross-socket synchronization made one proof <strong>slower on 96 cores (<code>175 ms</code>) than on 4 cores (<code>152 ms</code>)</strong>!
           </li>
           <li>
             <strong>Full State Cloning &amp; Redundant Single-Core Work in the Node:</strong><br/>
-            Every block copied all 6 Merkle tree `BTreeMap`s (`19.45 ms` at block 1 and growing forever with history), the sequencer checked anchors/nullifiers/balances sequentially while cloning `~133 MB` of proof blobs, `NodeState` decoded every transaction's statement twice, and `ProverDriver` re-checked client proofs sequentially on 1 core (`4.52 s` for 4 txs).
+            Every block copied all 6 Merkle tree <code>BTreeMap</code>s (<code>19.45 ms</code> at block 1 and growing forever with history), the sequencer checked anchors/nullifiers/balances sequentially while cloning <code>~133 MB</code> of proof blobs, <code>NodeState</code> decoded every transaction's statement twice, and <code>ProverDriver</code> re-checked client proofs sequentially on 1 core (<code>4.52 s</code> for 4 txs).
           </li>
         </ol>
       </section>
@@ -410,10 +410,10 @@
           In an Indexed Merkle Tree, every nullifier points to the next-higher nullifier value. Crucially, <strong>the final linked list depends only on the set of values and their assigned leaf positions—never on the order they were inserted</strong>. That lets us replace <code>4,096</code> sequential height-42 updates with a four-step parallel algorithm:
         </p>
         <ol>
-          <li><strong>Assign indices &amp; check uniqueness in parallel:</strong> Give each incoming nullifier its sequential slot `old_next + i`, verify none already exist or duplicate each other.</li>
-          <li><strong>Sort the batch once &amp; look up predecessors in parallel:</strong> Sort incoming `(nullifier, leaf_index)` pairs across cores, then look up each item's predecessor gap (`low_leaf`) against the untouched block-start tree in parallel.</li>
-          <li><strong>Bucket by shared predecessor gap:</strong> If 5 new nullifiers fall into the same gap between `low_leaf` and `low_leaf.next_key`, update `low_leaf` <strong>exactly once</strong> (pointing to the smallest of the 5), chain all 5 new leaves to each other in memory, and point the largest of the 5 to `low_leaf`'s old successor.</li>
-          <li><strong>Hash all leaves &amp; splice bottom-up once:</strong> Hash every modified `low_leaf` and every new leaf in parallel, write the new leaves as one contiguous block, and walk upward level-by-level—deduplicating shared ancestor nodes so every internal node in the 42-level tree is hashed <strong>at most once per block</strong>.</li>
+          <li><strong>Assign indices &amp; check uniqueness in parallel:</strong> Give each incoming nullifier its sequential slot <code>old_next + i</code>, verify none already exist or duplicate each other.</li>
+          <li><strong>Sort the batch once &amp; look up predecessors in parallel:</strong> Sort incoming <code>(nullifier, leaf_index)</code> pairs across cores, then look up each item's predecessor gap (<code>low_leaf</code>) against the untouched block-start tree in parallel.</li>
+          <li><strong>Bucket by shared predecessor gap:</strong> If 5 new nullifiers fall into the same gap between <code>low_leaf</code> and <code>low_leaf.next_key</code>, update <code>low_leaf</code> <strong>exactly once</strong> (pointing to the smallest of the 5), chain all 5 new leaves to each other in memory, and point the largest of the 5 to <code>low_leaf</code>'s old successor.</li>
+          <li><strong>Hash all leaves &amp; splice bottom-up once:</strong> Hash every modified <code>low_leaf</code> and every new leaf in parallel, write the new leaves as one contiguous block, and walk upward level-by-level—deduplicating shared ancestor nodes so every internal node in the 42-level tree is hashed <strong>at most once per block</strong>.</li>
         </ol>
         <div class="callout green">
           <div class="callout-title">Atomic Safety &amp; Reorg Support</div>
@@ -431,8 +431,8 @@
           A real Aztec block often contains both private-only transactions and public smart contract transactions. Our redesign handles mixed blocks cleanly via a <strong>Two-Phase Block Lane</strong>:
         </p>
         <ul>
-          <li><strong>Lane 1 — Private Fast-Lane (All Cores Parallel):</strong> All private-only transactions and the immutable private prefixes (`non_revertible` nullifiers &amp; note hashes + gas reservations) of public transactions run first through the batch-parallel fast lane, generating the deterministic pre-public world state in milliseconds.</li>
-          <li><strong>Lane 2 — Sequential Public Tail (Only Public Calls):</strong> Only transactions that actually invoke AVM public functions (`has_public_calls == true`) execute sequentially against that updated state snapshot. Private users never wait behind public VM execution, while public calls observe every prior public mutation in strict deterministic order.</li>
+          <li><strong>Lane 1 — Private Fast-Lane (All Cores Parallel):</strong> All private-only transactions and the immutable private prefixes (<code>non_revertible</code> nullifiers &amp; note hashes + gas reservations) of public transactions run first through the batch-parallel fast lane, generating the deterministic pre-public world state in milliseconds.</li>
+          <li><strong>Lane 2 — Sequential Public Tail (Only Public Calls):</strong> Only transactions that actually invoke AVM public functions (<code>has_public_calls == true</code>) execute sequentially against that updated state snapshot. Private users never wait behind public VM execution, while public calls observe every prior public mutation in strict deterministic order.</li>
         </ul>
       </section>
 
@@ -443,22 +443,22 @@
           <span class="pill green">Worker Pool Sizing</span>
         </h2>
         <p>
-          Two subtle engineering flaws made `zkvm-rollup` proving slow even when verifying independent transactions:
+          Two subtle engineering flaws made <code>zkvm-rollup</code> proving slow even when verifying independent transactions:
         </p>
         <ul>
-          <li><strong>Global Thread Pool Oversubscription:</strong> Each individual `tx_base_rollup` circuit (~16,431 VM cycles) is too small to keep 96 CPU cores busy. Dispatching one proof across 96 cores spent more time synchronizing threads than hashing (`175 ms/proof`), whereas running a single proof on 4 threads took only `152 ms`! By launching a persistent pool of <strong>24 isolated 2-thread worker processes</strong> proving independent `tx_base` and binary `block_merge` circuits simultaneously, 48 cores stay saturated with near-zero lock contention—cutting 64-tx real ZK-IOP proving + verification from <code>17.15 s</code> down to <code>2.15 s</code> (and proving 256 txs = 512 real proofs in <code>7.02 s</code>).</li>
-          <li><strong>Eliminating $O(N^2)$ Witness Generation:</strong> Adding a `BTreeMap` key index to the rollup simulator's nullifier tree (`O(log N)` instead of scanning all leaves linearly) plus multi-core witness pre-slicing cut witness + VM execution for a 1,024-tx block from `3,010 ms` down to `383 ms`.</li>
+          <li><strong>Global Thread Pool Oversubscription:</strong> Each individual <code>tx_base_rollup</code> circuit (~16,431 VM cycles) is too small to keep 96 CPU cores busy. Dispatching one proof across 96 cores spent more time synchronizing threads than hashing (<code>175 ms/proof</code>), whereas running a single proof on 4 threads took only <code>152 ms</code>! By launching a persistent pool of <strong>24 isolated 2-thread worker processes</strong> proving independent <code>tx_base</code> and binary <code>block_merge</code> circuits simultaneously, 48 cores stay saturated with near-zero lock contention—cutting 64-tx real ZK-IOP proving + verification from <code>17.15 s</code> down to <code>2.15 s</code> (and proving 256 txs = 512 real proofs in <code>7.02 s</code>).</li>
+          <li><strong>Eliminating <em>O</em>(<em>N</em>&sup2;) Witness Generation:</strong> Adding a <code>BTreeMap</code> key index to the rollup simulator's nullifier tree (<code>O(log N)</code> instead of scanning all leaves linearly) plus multi-core witness pre-slicing cut witness + VM execution for a 1,024-tx block from <code>3,010 ms</code> down to <code>383 ms</code>.</li>
         </ul>
       </section>
 
       <!-- 8. MEASURED BENCHMARKS -->
       <section id="benchmarks">
         <h2>
-          <span>8. Measured Before vs. After Benchmarks (`--release`)</span>
+          <span>8. Measured Before vs. After Benchmarks (<code>--release</code>)</span>
           <span class="pill green">Verified on Real Hardware</span>
         </h2>
         <p>
-          All measurements below were collected in `--release` on dual-socket AMD EPYC 7R13 (`taskset -c 0-47,88-143`) with 4 note hashes, 4 nullifiers, and 1 FeeJuice payment per transaction (+256 queued mempool txs for revalidation benchmarks), with all <code>82/82</code> crate tests passing and verified bit-for-bit identical Merkle roots.
+          All measurements below were collected in <code>--release</code> on dual-socket AMD EPYC 7R13 (<code>taskset -c 0-47,88-143</code>) with 4 note hashes, 4 nullifiers, and 1 FeeJuice payment per transaction (+256 queued mempool txs for revalidation benchmarks), with all <code>82/82</code> crate tests passing and verified bit-for-bit identical Merkle roots.
         </p>
 
         <div class="callout amber" style="font-size:13.5px;">
@@ -601,11 +601,11 @@
           <span class="pill blue">Future Optimization</span>
         </h2>
         <p>
-          All changes in PR <code>#68</code> require <strong>zero protocol changes</strong>—the rollup circuits still verify individual `tx_base_rollup` snapshots, so we still prove <code>2N - 1</code> circuits for an <code>N</code>-transaction block. Once we are ready for a circuit format upgrade, there are two clear next wins:
+          All changes in PR <code>#68</code> require <strong>zero protocol changes</strong>—the rollup circuits still verify individual <code>tx_base_rollup</code> snapshots, so we still prove <code>2N - 1</code> circuits for an <code>N</code>-transaction block. In addition, PR <a href="https://github.com/AztecProtocol/aztec-zkvm/pull/70" target="_blank" rel="noopener"><code>#70</code></a> has now replaced all remaining ZisK rollup stages (public txs, checkpoint root/merge, and epoch root) with dedicated zero-ZisK zkVM programs. Once we are ready for a circuit format upgrade, there are two clear next wins:
         </p>
         <ul>
-          <li><strong>One-Shot `batch_private_block` Circuit:</strong> Verify the sort-once batch nullifier insertion and bottom-up NoteHash subtree splice directly in one block-level zkVM program (or a few fixed-size chunks) rather than chaining <code>N - 1</code> intermediate Merkle roots across `tx_base_rollup` proofs.</li>
-          <li><strong>Structural Snapshot Sharing (`Arc` Copy-on-Write):</strong> Wrap long-lived node Merkle maps in copy-on-write handles so keeping thousands of historical snapshots in RAM costs nanoseconds instead of linear tree scans as the chain grows over months.</li>
+          <li><strong>One-Shot <code>batch_private_block</code> Circuit:</strong> Verify the sort-once batch nullifier insertion and bottom-up NoteHash subtree splice directly in one block-level zkVM program (or a few fixed-size chunks) rather than chaining <code>N - 1</code> intermediate Merkle roots across <code>tx_base_rollup</code> proofs.</li>
+          <li><strong>Structural Snapshot Sharing (<code>Arc</code> Copy-on-Write):</strong> Wrap long-lived node Merkle maps in copy-on-write handles so keeping thousands of historical snapshots in RAM costs nanoseconds instead of linear tree scans as the chain grows over months.</li>
         </ul>
       </section>
     </main>
