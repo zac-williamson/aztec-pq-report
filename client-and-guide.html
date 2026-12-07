@@ -223,34 +223,34 @@ cd l1/goldilocks-keccak-stark/contracts &amp;&amp; forge test -vv</code></pre>
                 <td>Real <code>SLH-DSA-BLAKE3-128s</code> AuthWit + <code>ML-KEM-768</code> encrypted note logs</td>
               </tr>
               <tr>
-                <td><code>CheckpointRoot</code> Proving</td>
-                <td><code>412.9 ms</code></td>
-                <td>Native x86-64 AVX-512 release build</td>
+                <td><code>CheckpointRoot</code> Single-Checkpoint Prove</td>
+                <td><code>796 ms – 968 ms</code></td>
+                <td>In-circuit BLAKE3 sponge + streaming <code>keccak_cells</code> calldata DA (0 <code>BlobChunk</code>s)</td>
               </tr>
               <tr>
-                <td>4× Parallel <code>BlobChunk</code> Wall Time</td>
-                <td><code>2,160.6 ms</code></td>
-                <td>4 parallel BLS12-381 barycentric evaluation chunks</td>
+                <td>64-Tx Mixed Block (48 Private + 16 Native Public)</td>
+                <td><code>12.50 s</code></td>
+                <td>146 stages, multi-threaded Rayon on 104 cores (&lt; 30 s L2 proof-gossip budget)</td>
               </tr>
               <tr>
-                <td><code>EpochRoot</code> Proving</td>
-                <td><code>350.1 ms</code></td>
-                <td>Native x86-64 AVX-512 release build</td>
+                <td>256-Tx Mixed Block (192 Private + 64 Native Public)</td>
+                <td><code>39.96 s</code></td>
+                <td>578 stages on single node (&lt; 15 s across 3–4 prover workers)</td>
               </tr>
               <tr>
-                <td>Full 16-Block Live Epoch Proving (66 stages)</td>
-                <td><code>16.30 s – 17.12 s</code></td>
-                <td>Includes 16 checkpoints, 4× parallel blob chunks, and Goldilocks³ Keccak STARK wrap (<code>1.98–2.04 s</code>)</td>
+                <td>Full 8-Block Live Epoch Proving (<code>leanVM</code> + STARK)</td>
+                <td><code>8.38 s – 8.73 s</code></td>
+                <td>Includes 8 checkpoints and Goldilocks³ Keccak STARK wrap (<code>1.08–1.16 s</code>)</td>
               </tr>
               <tr>
-                <td>Ethereum L1 EIP-4844 Epoch Settlement</td>
-                <td><code>8.03M – 8.07M gas</code> / <code>2.18 – 4.90 s</code></td>
-                <td>Anvil Prague, 16 real EIP-4844 blobs (3 Type-3 txs), <code>0x0c</code> G1MSM + <code>0x0a</code> point-eval verified, <code>0</code> BN254/secp256k1 precompiles</td>
+                <td>Ethereum L1 Calldata-DA Backstop Settlement</td>
+                <td><code>3.25M – 3.33M gas</code> / <code>354–360 ms</code></td>
+                <td>No L1 committee, no EIP-4844 blobs, <code>0</code> EC precompiles (<code>0x01</code>, <code>0x06–0x0c</code>)</td>
               </tr>
               <tr>
                 <td>Solidity L1 Test Suite (<code>forge test</code>)</td>
-                <td><code>36 / 36 passed</code></td>
-                <td>Includes positive &amp; negative EIP-4844 blob, <code>0x0c</code> MSM binding, and retry-isolation tests</td>
+                <td><code>30 / 30 passed</code></td>
+                <td>Multi-checkpoint settlement, calldata/STARK tamper, inductive orphan slashing, bond pull-payment</td>
               </tr>
               <tr>
                 <td>Core Rollup &amp; Node Release Test Suite</td>
