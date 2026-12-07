@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chapter 2: Modified leanVM &amp; Unified Compilers — Post-Quantum Aztec</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-dot"></div>
+      <div class="topbar-title">Post-Quantum Aztec — Engineering Specification</div>
+      <span class="pill accent">Chapter 2: zkVM &amp; Compilers</span>
+    </div>
+    <div class="topbar-right">
+      <a class="btn" href="index.html">Overview</a>
+      <button class="btn" id="themeToggle" type="button">Dark / Light</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <div class="sidebar-label">Handbook Chapters</div>
+      <a href="index.html">0. System Architecture</a>
+      <a href="state-and-crypto.html">1. State Model &amp; PQ Instantiation</a>
+      <a href="zkvm-and-compilers.html" class="active-page">2. Modified leanVM &amp; Compilers</a>
+      <a href="#isa" class="sub-link active">2.1 Field, ISA &amp; Coprocessors</a>
+      <a href="#rwmem" class="sub-link">2.2 Op::RwMem &amp; Call Isolation</a>
+      <a href="#prover" class="sub-link">2.3 GKR, WHIR, Classes &amp; WASM</a>
+      <a href="#compilers" class="sub-link">2.4 Noir &amp; Rust/RV32IM Compilers</a>
+      <a href="#unified-contracts" class="sub-link">2.5 Unified ContractClass Model</a>
+
+      <a href="node-and-consensus.html">3. Node, P2P &amp; Two-Lane Sequencer</a>
+      <a href="rollup-and-l1.html">4. Rollup DAG, Blobs &amp; Ethereum L1</a>
+      <a href="client-and-guide.html">5. SDK, Wallet, Crates &amp; Benchmarks</a>
+    </nav>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Chapter 2: The Modified <code>leanVM</code> zkVM &amp; Unified Contract Compilers</h1>
+        <p>
+          Post-Quantum Aztec unifies private client execution, public smart contract execution, recursive proof aggregation, and all 9 rollup circuits onto a single heavily extended binary-field zkVM: <strong>modified <code>leanVM</code></strong> (<code>PROTOCOL_VERSION = 7</code>, wire tag <code>"leanvm-v1"</code>). This chapter specifies the VM field tower, ISA extensions, hardware-checked read-write memory isolation, GKR/WHIR proving system, Browser WASM runtime, and unified Noir + Rust/RV32IM contract compilation.
+        </p>
+      </section>
+
+      <section id="isa">
+        <h2>
+          <span>2.1 Binary Tower Field, Complete ISA &amp; Coprocessors</span>
+          <span class="pill accent">GF(2<sup>128</sup>) + 256-Bit Coprocessors</span>
+        </h2>
+        <p>
+          Implemented in <code>vm/crates/isa/src/lib.rs</code> and <code>vm/crates/verifier/src/{field.rs, layout.rs}</code>. Machine words are 128-bit elements of the binary extension tower:
+        </p>
+        <div class="formula">
+          K = &#x1D53D;<sub>2</sub>[x] / (x<sup>64</sup> + x<sup>4</sup> + x<sup>3</sup> + x + 1) &nbsp;&nbsp;&rarr;&nbsp;&nbsp; E = GF(2<sup>128</sup>) = K[y] / (y<sup>2</sup> + xy + 1)
+        </div>
+        <p>
+          Every 256-bit BN254 scalar <code>Fr</code> or 32-byte digest occupies exactly <strong>2 cells</strong> <code>[lo_128, hi_128]</code>. On x86-64, field multiplication accelerates via <code>pclmulqdq</code> + SSE4.1; on WebAssembly, ARM, and RISC-V, portable carry-less multiplication runs with WASM <code>simd128</code> kernels.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Opcode Group</th>
+                <th>Instructions (<code>isa::Op</code>)</th>
+                <th>Semantics &amp; Coprocessor Backing</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Core VM</strong></td>
+                <td><code>Xor</code>, <code>Mul</code>, <code>Set</code>, <code>Deref</code>, <code>Jump</code>, <code>MulRange</code></td>
+                <td>Binary-field arithmetic, indirect addressing, control flow, and exponent-bounded range checks (<code>&le; 511</code>)</td>
+              </tr>
+              <tr>
+                <td><strong>Always-On 32-Bit ALU</strong></td>
+                <td><code>Alu::{Add, AddC, And, Rotr, Shr, Shl, ConstShift(u8)}</code></td>
+                <td>Unconditional 32-bit bitwise/arithmetic ops proven via shared BLAKE3/ALU GKR reduction; accelerates ML-KEM mod-<em>q</em> reductions and RISC-V emulation</td>
+              </tr>
+              <tr>
+                <td><strong>Hash Coprocessors</strong></td>
+                <td><code>Blake3</code>, <code>Keccak</code>, <code>Sha256</code></td>
+                <td><code>Blake3</code>: 2-cell <code>cv</code> + 4-cell <code>m</code> + 1-cell <code>par</code> &rarr; 2-cell <code>out</code> (supports IO bus modes <code>SEP_B3IO</code>). <code>Keccak</code>: 13-cell Keccak-<em>f</em>[1600] (depth 12)</td>
+              </tr>
+              <tr>
+                <td><strong>256-Bit Modular Math</strong></td>
+                <td><code>MulMod</code>, <code>Cong</code>, <code>Dot4</code>, <code>Fl2</code></td>
+                <td><code>MulMod</code>: 2-cell 256-bit <code>(a&middot;b &plusmn; c) mod p</code> (arbitrary 256-bit modulus <em>p</em>: BN254, BLS12-381, P-256, or <code>2<sup>256</sup> - 189</code>). <code>INVMOD256</code> lowers to witness + <code>MulMod</code> check <code>a&middot;inv &equiv; 1 mod p</code></td>
+              </tr>
+              <tr>
+                <td><strong>Protocol &amp; Memory</strong></td>
+                <td><code>Call</code> (28), <code>End</code> (29), <code>Eff</code> (30), <code>RwMem</code> (31)</td>
+                <td>Contract call-frame boundaries, protocol side-effect bus dispatch (incl. <code>EFF_NULLIFIER_READ = 17</code>), and native read-write RAM with per-call isolation</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="rwmem">
+        <h2>
+          <span>2.2 Native Read-Write Memory (<code>Op::RwMem</code>) &amp; Per-Call Isolation</span>
+          <span class="pill green">8.85&times; Token Transfer Cycle Reduction</span>
+        </h2>
+        <p>
+          Classical write-once zkVM memory forces compiled Rust/C/Noir programs to simulate mutable heaps and stacks at high cycle overhead. Our modified <code>leanVM</code> adds native read-write memory (<code>OP_RWMEM = 31</code>, max <code>2<sup>20</sup></code> ops) proven via a two-table Offline Memory Checking argument (<code>vm/crates/verifier/src/layout.rs</code>) that simultaneously enforces <strong>hardware-level contract memory isolation</strong> across nested contract calls:
+        </p>
+
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 1000 230" width="1000" height="230" role="img" aria-label="Op::RwMem Offline Memory Checking and Call Isolation">
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+              </marker>
+            </defs>
+
+            <rect x="14" y="20" width="300" height="190" rx="8" fill="#eef2ff" stroke="#3730a3" stroke-width="1.6"/>
+            <text x="26" y="42" font-size="12.5" font-weight="700" fill="#1e1b4b">Execution Table: RW_OP (id = 31)</text>
+            <text x="26" y="64" font-size="11" fill="#3730a3">Each read/write at context cid, address addr:</text>
+            <text x="26" y="84" font-size="11" fill="#0f172a">&bull; Advances global clock clk (SEP_RW_CLK)</text>
+            <text x="26" y="102" font-size="11" fill="#0f172a">&bull; Proves clk &gt; prev_ts via two 10-bit</text>
+            <text x="26" y="117" font-size="11" fill="#475569">  power-of-g lookups (SEP_POW10_0 / _1):</text>
+            <text x="26" y="132" font-size="11" fill="#475569">  clk = prev_ts &middot; w0 &middot; w1 &middot; g</text>
+            <text x="26" y="153" font-size="11" fill="#047857" font-weight="600">&bull; PULL (cid, addr, prev_ts, old_v0, old_v1)</text>
+            <text x="26" y="170" font-size="11" fill="#1d4ed8" font-weight="600">&bull; PUSH (cid, addr, clk, new_v0, new_v1)</text>
+            <text x="26" y="192" font-size="10.5" fill="#475569">Reads enforce new_v == old_v; writes update v.</text>
+
+            <line x1="314" y1="115" x2="386" y2="115" stroke="#64748b" stroke-width="2" marker-end="url(#arr2)"/>
+            <text x="322" y="103" font-size="10.5" font-weight="700" fill="#3730a3">SEP_RWMEM</text>
+            <text x="328" y="132" font-size="10.5" fill="#475569">LogUp Bus</text>
+
+            <rect x="390" y="20" width="290" height="190" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.6"/>
+            <text x="402" y="42" font-size="12.5" font-weight="700" fill="#064e3b">Sorted Touch Table: RW_TOUCH (id = 32)</text>
+            <text x="402" y="64" font-size="11" fill="#065f46">One row per unique touched (cid, addr):</text>
+            <text x="402" y="84" font-size="11" fill="#0f172a">&bull; Strictly ascending lexicographical sort</text>
+            <text x="402" y="99" font-size="11" fill="#475569">  on (cid_hi, cid_lo, addr) checked via</text>
+            <text x="402" y="114" font-size="11" fill="#475569">  SEP_RWT_ORD + SEP_ALU_LT + SEP_ALU_U32</text>
+            <text x="402" y="136" font-size="11" fill="#1d4ed8" font-weight="600">&bull; PUSH initial (cid, addr, ts=1, 0, 0)</text>
+            <text x="402" y="154" font-size="11" fill="#047857" font-weight="600">&bull; PULL final   (cid, addr, fin_ts, fin_v0, fin_v1)</text>
+            <text x="402" y="178" font-size="10.5" fill="#065f46">Guarantees zero-initialized RAM and</text>
+            <text x="402" y="193" font-size="10.5" fill="#065f46">exact conservation of every memory cell.</text>
+
+            <line x1="680" y1="115" x2="722" y2="115" stroke="#64748b" stroke-width="2" marker-end="url(#arr2)"/>
+
+            <rect x="726" y="20" width="260" height="190" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
+            <text x="738" y="42" font-size="12.5" font-weight="700" fill="#1e3a8a">Contract Isolation Guarantee</text>
+            <text x="738" y="66" font-size="11" fill="#1e40af">Every smart contract call frame</text>
+            <text x="738" y="81" font-size="11" fill="#1e40af">receives a unique Contract Context</text>
+            <text x="738" y="96" font-size="11" fill="#1e40af">ID (cid) on OP_CALL / PUB_CALL_ENTER.</text>
+            <text x="738" y="120" font-size="11" fill="#0f172a">&bull; Child call addr X accesses (cid_2, X)</text>
+            <text x="738" y="137" font-size="11" fill="#0f172a">&bull; Caller addr X lives at (cid_1, X)</text>
+            <text x="738" y="154" font-size="11" fill="#0f172a">&bull; Cross-contract memory aliasing is</text>
+            <text x="738" y="169" font-size="11" fill="#0f172a">  mathematically impossible in AIR.</text>
+            <text x="738" y="192" font-size="10.5" fill="#047857" font-weight="600">381,993 -&gt; 43,153 cycles (8.85x)</text>
+          </svg>
+          <div class="diagram-caption">Figure 2.1 — Native <code>Op::RwMem</code> offline memory checking and hardware-enforced <code>(cid, addr)</code> contract call isolation.</div>
+        </div>
+      </section>
+
+      <section id="prover">
+        <h2>
+          <span>2.3 Prover Stack: GKR, WHIR PCS, SizeClasses, Aggregation &amp; Browser WASM</span>
+          <span class="pill blue">Zero-Knowledge &amp; Sub-1s Browser</span>
+        </h2>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>GKR + <a href="https://eprint.iacr.org/2024/1586" target="_blank" rel="noopener">WHIR</a> Polynomial Commitment Parameters</h3>
+            <ul style="font-size:13.5px; margin-bottom:0;">
+              <li><strong>Bus &amp; GKR:</strong> Multi-table LogUp/GKR bus (<code>BUS_BITS = 4</code>, 16-element tuples) over <code>GF(2<sup>128</sup>)</code>, paired with specialized GKR circuits for <code>KECCAK</code>, <code>BLAKE3</code>/<code>ALU</code>, and 256-bit <code>MULMOD</code>.</li>
+              <li><strong>WHIR Folding &amp; Rate:</strong> <code>MIN_LOG_INV_RATE = 1</code>, <code>MAX_LOG_INV_RATE = 4</code>, initial folding factor <code>6</code> (64 lanes), subsequent factor <code>4</code>, RS domain reduction <code>3</code> &rarr; <code>1</code>, residual max log <code>5</code>.</li>
+              <li><strong>PoW Grinding:</strong> Query <code>17</code> bits, Fold <code>7</code> bits, Batch <code>15</code> bits, OOD <code>15</code> bits.</li>
+              <li><strong>Zero-Knowledge Blinding:</strong> Level-0 coset shift <code>1 &lt;&lt; 63</code>, 2&times; interleaved stack/mask lanes (<code>ZK_MASK_LANE_SETS = [[0,3,13,63], [0,7,21,63]]</code>).</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>SizeClasses, Recursive Aggregation &amp; Browser WASM</h3>
+            <ul style="font-size:13.5px; margin-bottom:0;">
+              <li><strong>Fixed Privacy SizeClasses (<code>zk_class.rs</code>):</strong> Client proofs pad into canonical classes so trace shape never leaks contract logic: <code>c20</code> (id 1, <code>log_mem = 15</code>), <code>c21</code> (id 2, <code>log_mem = 16</code>), <code>s23_pq</code> (id 14, <code>SlhDsaAccount</code>), <code>c23_pq_alu</code> (id 15, rolled ML-KEM-768), <code>h24_pq_alu</code> (id 16, 3-call composed PQ transfer), and <code>t22_pq</code> (id 17, tight 2-call PQ transfer).</li>
+              <li><strong>Stage-3 Multi-Class Aggregation (<code>stage3_guest.py</code>):</strong> Verifies ZK-IOP child proofs inside a <code>leanVM</code> merge guest using BLAKE3-verified lookup tables, ring-switch tensor evaluations, and &#x1D53D;<sub>p</sub> integer-coprocessor checks.</li>
+              <li><strong>Browser WebAssembly (<code>vm/bindings/zkvm-js/</code>):</strong> Compiled to <code>wasm32-unknown-unknown</code> with <code>+atomics,+bulk-memory,+simd128</code>, <code>--shared-memory</code> (up to 4 GiB), and <code>wasm-bindgen-rayon</code> Web Workers (requires COOP/COEP headers).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="compilers">
+        <h2>
+          <span>2.4 Dual Compiler Frontends: Private Noir &amp; Public Rust/RV32IM</span>
+          <span class="pill purple">Single Backend Target</span>
+        </h2>
+
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 1000 280" width="1000" height="280" role="img" aria-label="Unified Noir Private and Rust RV32IM Public Compilation Pipeline">
+            <defs>
+              <marker id="arr2b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+              </marker>
+            </defs>
+
+            <!-- Top track: Private Noir -->
+            <rect x="14" y="18" width="190" height="96" rx="8" fill="#eef2ff" stroke="#3730a3" stroke-width="1.5"/>
+            <text x="26" y="40" font-size="12" font-weight="700" fill="#1e1b4b">Private Functions</text>
+            <text x="26" y="58" font-size="11" fill="#3730a3">Unmodified Noir (.nr)</text>
+            <text x="26" y="74" font-size="11" fill="#475569">Compiled via nargo -&gt;</text>
+            <text x="26" y="90" font-size="11" fill="#475569">ACIR + Brillig JSON</text>
+
+            <line x1="204" y1="66" x2="244" y2="66" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2b)"/>
+
+            <rect x="248" y="18" width="260" height="96" rx="8" fill="#ffffff" stroke="#3730a3" stroke-width="1.5"/>
+            <text x="260" y="40" font-size="12" font-weight="700" fill="#0f172a">noir2lean Compiler</text>
+            <text x="260" y="58" font-size="11" fill="#475569">&bull; Lowers ACIR + rolled SLH-DSA &amp; ML-KEM</text>
+            <text x="260" y="74" font-size="11" fill="#475569">&bull; FIFO multi-call composition (kern.rs)</text>
+            <text x="260" y="90" font-size="11" fill="#475569">&bull; Emits OP_EFF (incl. EFF_NULLIFIER_READ)</text>
+
+            <!-- Bottom track: Public Rust/RV32IM -->
+            <rect x="14" y="156" width="190" height="104" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+            <text x="26" y="178" font-size="12" font-weight="700" fill="#064e3b">Public Functions</text>
+            <text x="26" y="196" font-size="11" fill="#047857">#![no_std] Rust Contracts</text>
+            <text x="26" y="212" font-size="11" fill="#475569">rustc -&gt; riscv32im ELF</text>
+            <text x="26" y="228" font-size="11" fill="#475569">via rv2lean-guest Public ABI</text>
+            <text x="26" y="244" font-size="10.5" fill="#065f46">(No AVM bytecode anywhere)</text>
+
+            <line x1="204" y1="208" x2="244" y2="208" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2b)"/>
+
+            <rect x="248" y="156" width="260" height="104" rx="8" fill="#ffffff" stroke="#047857" stroke-width="1.5"/>
+            <text x="260" y="178" font-size="12" font-weight="700" fill="#0f172a">rv2lean Transpiler &amp; Emulator</text>
+            <text x="260" y="196" font-size="11" fill="#475569">&bull; RV32IM -&gt; Op::RwMem + Alu + MulMod</text>
+            <text x="260" y="212" font-size="11" fill="#475569">&bull; ECALLs: SLOAD, SSTORE, EMIT_NH/NF,</text>
+            <text x="260" y="228" font-size="11" fill="#475569">  SEND_L2_TO_L1, PUB_CALL_ENTER/EXIT</text>
+            <text x="260" y="244" font-size="11" fill="#047857">&bull; Exact same ELF runs in Lane 2 &amp; Rollup</text>
+
+            <!-- Merge into Unified leanVM Bytecode & Class Commitment -->
+            <line x1="508" y1="66" x2="564" y2="116" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2b)"/>
+            <line x1="508" y1="208" x2="564" y2="156" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2b)"/>
+
+            <rect x="568" y="54" width="192" height="164" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
+            <text x="580" y="76" font-size="12.5" font-weight="700" fill="#1e3a8a">leanVM v7 Bytecode</text>
+            <text x="580" y="98" font-size="11" fill="#1e40af">Private functions:</text>
+            <text x="580" y="114" font-size="10.5" fill="#475569">  T253(bytecode_hash) -&gt;</text>
+            <text x="580" y="129" font-size="10.5" fill="#475569">  height-7 Merkle root</text>
+            <text x="580" y="152" font-size="11" fill="#047857">Public functions:</text>
+            <text x="580" y="168" font-size="10.5" fill="#475569">  hash_public_bytecode(ELF)</text>
+            <text x="580" y="183" font-size="10.5" fill="#475569">  -&gt; sorted selector fold</text>
+            <text x="580" y="203" font-size="10.5" fill="#1e3a8a" font-weight="600">Zero per-function VKs</text>
+
+            <line x1="760" y1="136" x2="796" y2="136" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr2b)"/>
+
+            <rect x="800" y="64" width="186" height="144" rx="8" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.6"/>
+            <text x="812" y="86" font-size="12.5" font-weight="700" fill="#4c1d95">ContractClass</text>
+            <text x="812" y="108" font-size="11" fill="#5b21b6">class_id = H_CLASS_ID(</text>
+            <text x="812" y="125" font-size="10.5" fill="#475569">  artifact_hash,</text>
+            <text x="812" y="141" font-size="10.5" fill="#475569">  private_fns_root,</text>
+            <text x="812" y="157" font-size="10.5" fill="#475569">  public_bc_commit</text>
+            <text x="812" y="173" font-size="11" fill="#5b21b6">)</text>
+            <text x="812" y="195" font-size="10.5" fill="#047857" font-weight="600">Verified in Node &amp; Rollup</text>
+          </svg>
+          <div class="diagram-caption">Figure 2.2 — Unified compilation pipeline for Private Noir functions and Public Rust/RV32IM ELF functions into a single <code>ContractClass</code> commitment.</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Private Multi-Call Kernel Composition (<code>noir2lean</code>)</h3>
+            <p style="font-size:13.5px; margin-bottom:0;">
+              Unmodified Noir contracts lower ACIR + Brillig directly to <code>leanVM</code>. Multi-call transactions execute private functions in flat FIFO order inside a single composed program, enforcing call-link invariants (<code>msg_sender</code>, <code>contract</code>, <code>selector</code>, <code>is_static</code>, <code>args_hash</code>, <code>returns_hash</code>), root <code>msg_sender == r - 1</code>, phase boundaries (<code>min_revertible</code>), single fee payer, and kernel-tail siloing. Protocol AIR tables (<code>MERKLE</code>, <code>ZT</code>, <code>KEY</code>, <code>CLASS</code>, <code>CONTRACT</code>, <code>FNBIND</code>, <code>STMT</code>, <code>PDLEAF</code>) check Merkle membership and settled/pending nullifier reads (<code>EFF_NULLIFIER_READ = 17</code>) directly on the VM bus.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Public RISC-V Guest ABI (<code>rv2lean-guest</code>)</h3>
+            <p style="font-size:13.5px; margin-bottom:0;">
+              Public smart contracts compile <code>#![no_std]</code> Rust to <code>riscv32im-unknown-none-elf</code>. Guest programs invoke VM services via structured ECALLs (<code>0</code> <code>HALT</code>, <code>1</code> <code>ASSERT_EQ</code>, <code>2</code> <code>WITNESS_WORD</code> for live <code>SLOAD</code>, <code>3</code> <code>PUB_WORD</code> for summary capture, <code>4</code> <code>BLAKE3_COMPRESS</code>, <code>9</code>/<code>10</code> <code>MULMOD256</code>/<code>INVMOD256</code>, <code>15</code>/<code>16</code> <code>PUB_CALL_ENTER</code>/<code>EXIT</code>) and emit typed <code>PublicKernel</code> ops (<code>OP_SLOAD = 0</code>, <code>OP_SSTORE = 1</code>, <code>OP_EMIT_NOTE_HASH = 2</code>, <code>OP_EMIT_NULLIFIER = 3</code>, <code>OP_SEND_L2_TO_L1 = 4</code>, <code>OP_REVERT = 5</code>, <code>OP_NOOP_GAS = 6</code>) across <code>SETUP</code>, <code>APP_LOGIC</code>, and <code>TEARDOWN</code> phases with metered DA/L2 gas costs.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="unified-contracts">
+        <h2>
+          <span>2.5 Unified <code>ContractClass</code> &amp; <code>ContractInstance</code> Derivation</span>
+          <span class="pill green">Eliminates AVM &amp; Per-Function VKs</span>
+        </h2>
+        <p>
+          Both private and public functions are identified strictly by their compiled <code>leanVM</code> bytecode hash—there are no per-function verification keys and no AVM bytecode commitments:
+        </p>
+        <div class="formula">
+          // 1. Private functions root (height-7 sparse Merkle tree, sorted ascending by u32 selector)<br/>
+          priv_leaf<sub>i</sub> = H<sub>PRIVATE_FUNCTION_LEAF</sub>(selector<sub>i</sub>, T<sub>253</sub>(priv_bytecode_hash<sub>i</sub>))<br/>
+          private_functions_root = MerkleRoot<sub>H=7</sub>(priv_leaf<sub>0..k-1</sub>)<br/><br/>
+          // 2. Public bytecode commitment (sorted strictly ascending by u32 selector, selector != 0)<br/>
+          pub_entry<sub>j</sub> = H<sub>LEANVM_PUBLIC_FUNCTION</sub>(selector<sub>j</sub>, T<sub>253</sub>(hash_public_bytecode(elf<sub>j</sub>)))<br/>
+          public_bytecode_commitment = H<sub>LEANVM_PUBLIC_BYTECODE</sub>(pub_entry<sub>0..m-1</sub>) &nbsp; (or 0 if m = 0)<br/><br/>
+          // 3. Class ID &amp; Contract Instance Address<br/>
+          class_id = H<sub>CONTRACT_CLASS_ID</sub>(artifact_hash, private_functions_root, public_bytecode_commitment)<br/>
+          salted_init = H<sub>SALTED_INITIALIZATION_HASH</sub>(salt, initialization_hash, deployer, immutables_hash)<br/>
+          partial_address = H<sub>PARTIAL_ADDRESS</sub>(original_class_id, salted_init)<br/>
+          public_keys_hash = H<sub>PUBLIC_KEYS_HASH</sub>(npk_m, ivpk_m, ovpk_m, tpk_m, mspk_m, fbpk_m)<br/>
+          contract_address = H<sub>CONTRACT_ADDRESS</sub>(public_keys_hash, partial_address)
+        </div>
+
+        <div class="chapter-footer">
+          <a class="btn" href="state-and-crypto.html">&larr; Chapter 1: State Model &amp; PQ Instantiation</a>
+          <a class="btn" href="node-and-consensus.html">Next: Chapter 3 — Node, P2P &amp; Two-Lane Sequencer &rarr;</a>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="nav.js"></script>
+</body>
+</html>

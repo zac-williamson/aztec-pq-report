@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chapter 4: Rollup DAG, Blobs &amp; Ethereum L1 Settlement — Post-Quantum Aztec</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-dot"></div>
+      <div class="topbar-title">Post-Quantum Aztec — Engineering Specification</div>
+      <span class="pill accent">Chapter 4: Rollup &amp; L1</span>
+    </div>
+    <div class="topbar-right">
+      <a class="btn" href="index.html">Overview</a>
+      <button class="btn" id="themeToggle" type="button">Dark / Light</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <div class="sidebar-label">Handbook Chapters</div>
+      <a href="index.html">0. System Architecture</a>
+      <a href="state-and-crypto.html">1. State Model &amp; PQ Instantiation</a>
+      <a href="zkvm-and-compilers.html">2. Modified leanVM &amp; Compilers</a>
+      <a href="node-and-consensus.html">3. Node, P2P &amp; Two-Lane Sequencer</a>
+      <a href="rollup-and-l1.html" class="active-page">4. Rollup DAG, Blobs &amp; Ethereum L1</a>
+      <a href="#rollup-dag" class="sub-link active">4.1 9-Circuit Zero-ZisK Rollup DAG</a>
+      <a href="#public-inputs" class="sub-link">4.2 113-Field RootRollupPublicInputs</a>
+      <a href="#eip4844" class="sub-link">4.3 Real Ethereum L1 EIP-4844 Blobs</a>
+      <a href="#l1-stark" class="sub-link">4.4 Goldilocks³ Keccak STARK &amp; Solidity</a>
+      <a href="#rollup-metrics" class="sub-link">4.5 End-to-End Settlement Metrics</a>
+      <a href="client-and-guide.html">5. SDK, Wallet, Crates &amp; Benchmarks</a>
+    </nav>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Chapter 4: Zero-ZisK Rollup DAG, EIP-4844 Blobs &amp; Ethereum L1 Settlement</h1>
+        <p>
+          Post-Quantum Aztec replaces the classical Barretenberg/UltraHonk + BN254 recursive rollup with a unified, pure-Rust <strong>9-circuit <code>leanVM</code> rollup DAG</strong> (<code>zkvm-rollup</code>), wrapped into a <strong>Goldilocks³ Keccak STARK</strong> for on-chain verification in Solidity (<code>RollupEpochPQ.sol</code>) with real <strong>Ethereum L1 <a href="https://eips.ethereum.org/EIPS/eip-4844" target="_blank" rel="noopener">EIP-4844</a> blob transactions</strong>, on-chain <code>BLOBHASH</code> (<code>0x49</code>) binding, and EIP-4844 KZG point-evaluation precompile (<code>0x0a</code>) verification. Zero BN254 or secp256k1 precompiles are invoked on Ethereum L1.
+        </p>
+      </section>
+
+      <section id="rollup-dag" class="section">
+        <h2>4.1 The 9-Circuit Zero-ZisK Rollup DAG</h2>
+        <p>
+          Every rollup stage executes as a deterministic Rust program compiled to <code>leanVM</code> bytecode (<code>rollup/crates/zkvm-rollup</code>) and proven with the same WHIR/GKR <code>leanVM</code> prover used for client transactions. The proving pipeline scales horizontally across transactions, blocks, checkpoints, and 4 parallel blob chunks before folding into a single <code>epoch_root</code> proof.
+        </p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 960 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="9-Circuit Zero-ZisK Rollup DAG">
+            <defs>
+              <marker id="arr4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+            </defs>
+
+            <!-- Layer 1: Tx Base -->
+            <rect x="20" y="20" width="210" height="72" rx="10" fill="var(--bg-elev)" stroke="var(--accent)" stroke-width="1.5"/>
+            <text x="125" y="46" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">1. TxBasePrivate</text>
+            <text x="125" y="65" text-anchor="middle" fill="var(--text-muted)" font-size="11">Verifies client leanVM proof</text>
+            <text x="125" y="80" text-anchor="middle" fill="var(--text-muted)" font-size="11">Updates NoteHash &amp; Nullifier trees</text>
+
+            <rect x="255" y="20" width="225" height="72" rx="10" fill="var(--bg-elev)" stroke="var(--accent)" stroke-width="1.5"/>
+            <text x="367" y="46" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">2. TxBasePublic</text>
+            <text x="367" y="65" text-anchor="middle" fill="var(--text-muted)" font-size="11">Verifies Lane-2 leanVM / RV32IM ELF</text>
+            <text x="367" y="80" text-anchor="middle" fill="var(--text-muted)" font-size="11">Updates PublicData tree &amp; gas</text>
+
+            <!-- Parallel Blob Chunks -->
+            <rect x="520" y="20" width="420" height="72" rx="10" fill="var(--bg-elev)" stroke="var(--purple)" stroke-width="1.5"/>
+            <text x="730" y="45" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">5. BlobChunk (×4 Parallel per Checkpoint)</text>
+            <text x="730" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="11">BLS12-381 barycentric evaluation over 4,096 fields/blob (4 × 1,024)</text>
+            <text x="730" y="79" text-anchor="middle" fill="var(--text-muted)" font-size="11">Computes partial numerator/denominator accumulators in parallel</text>
+
+            <!-- Layer 2: TxMerge -> BlockRoot -->
+            <rect x="135" y="124" width="225" height="62" rx="10" fill="var(--bg-elev)" stroke="var(--cyan)" stroke-width="1.5"/>
+            <text x="247" y="149" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">3. TxMerge (Binary Tree)</text>
+            <text x="247" y="168" text-anchor="middle" fill="var(--text-muted)" font-size="11">Folds ordered tx state deltas &amp; fees</text>
+
+            <rect x="135" y="216" width="225" height="62" rx="10" fill="var(--bg-elev)" stroke="var(--cyan)" stroke-width="1.5"/>
+            <text x="247" y="241" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">4. BlockRoot &amp; BlockMerge</text>
+            <text x="247" y="260" text-anchor="middle" fill="var(--text-muted)" font-size="11">Assembles 25-field BlockHeader + Archive leaf</text>
+
+            <!-- Layer 3: CheckpointRoot -->
+            <rect x="440" y="168" width="245" height="72" rx="10" fill="var(--bg-elev)" stroke="var(--green)" stroke-width="1.5"/>
+            <text x="562" y="193" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">6. CheckpointRoot</text>
+            <text x="562" y="212" text-anchor="middle" fill="var(--text-muted)" font-size="11">Joins BlockMerge + 4× BlobChunk</text>
+            <text x="562" y="227" text-anchor="middle" fill="var(--text-muted)" font-size="11">Verifies blob sponge &amp; L1→L2 msg root</text>
+
+            <!-- Layer 4: CheckpointMerge -->
+            <rect x="720" y="168" width="220" height="72" rx="10" fill="var(--bg-elev)" stroke="var(--green)" stroke-width="1.5"/>
+            <text x="830" y="193" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">7. CheckpointMerge</text>
+            <text x="830" y="212" text-anchor="middle" fill="var(--text-muted)" font-size="11">Binary fold across epoch checkpoints</text>
+            <text x="830" y="227" text-anchor="middle" fill="var(--text-muted)" font-size="11">Chains BlobAccumulator (γ-batching)</text>
+
+            <!-- Layer 5: EpochRoot -->
+            <rect x="135" y="314" width="380" height="74" rx="10" fill="var(--bg-elev)" stroke="var(--amber)" stroke-width="2"/>
+            <text x="325" y="339" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">8. EpochRoot (leanVM) → 9. Goldilocks³ Keccak STARK</text>
+            <text x="325" y="358" text-anchor="middle" fill="var(--text-muted)" font-size="11">Emits 113-field RootRollupPublicInputs + FinalBlobAccumulator</text>
+            <text x="325" y="374" text-anchor="middle" fill="var(--text-muted)" font-size="11">Wrapped into 52.8 KB L1-verifiable Keccak STARK proof</text>
+
+            <!-- Layer 6: L1 -->
+            <rect x="575" y="314" width="365" height="74" rx="10" fill="var(--bg-elev)" stroke="var(--green)" stroke-width="2"/>
+            <text x="757" y="339" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">Ethereum L1: RollupEpochPQ.sol</text>
+            <text x="757" y="358" text-anchor="middle" fill="var(--text-muted)" font-size="11">Pil2StarkVerifier + BLOBHASH (0x49) + KZG Point-Eval (0x0a)</text>
+            <text x="757" y="374" text-anchor="middle" fill="var(--text-muted)" font-size="11">Advances provenEpoch &amp; archiveRoot (~7.25M gas, 0 EC precompiles)</text>
+
+            <!-- Arrows -->
+            <line x1="125" y1="92" x2="210" y2="122" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="367" y1="92" x2="285" y2="122" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="247" y1="186" x2="247" y2="214" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="360" y1="247" x2="438" y2="214" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="650" y1="92" x2="585" y2="166" stroke="var(--purple)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="685" y1="204" x2="718" y2="204" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="830" y1="240" x2="430" y2="312" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr4)"/>
+            <line x1="515" y1="351" x2="573" y2="351" stroke="var(--green)" stroke-width="2" marker-end="url(#arr4)"/>
+          </svg>
+          <div class="diagram-caption">Figure 4.1 — The 9-circuit Zero-ZisK rollup DAG from individual private/public transactions through parallel 4-chunk EIP-4844 blob evaluation, checkpoint folding, Goldilocks³ Keccak STARK wrapping, and Ethereum L1 settlement.</div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Circuit Stage</th>
+                <th>Inputs</th>
+                <th>Key Cryptographic Checks</th>
+                <th>Output</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>TxBasePrivate</code></td>
+                <td>Client <code>leanVM</code> proof + <code>StatementV3</code></td>
+                <td>Verifies client WHIR/GKR proof, checks archive membership, inserts NoteHashes &amp; Nullifiers (height 42)</td>
+                <td><code>TxRollupPublicInputs</code></td>
+              </tr>
+              <tr>
+                <td><code>TxBasePublic</code></td>
+                <td>Lane-2 <code>leanVM</code> / RV32IM ELF trace</td>
+                <td>Verifies public execution &amp; storage mutations against height-40 PublicData tree, deducts gas</td>
+                <td><code>TxRollupPublicInputs</code></td>
+              </tr>
+              <tr>
+                <td><code>TxMerge</code></td>
+                <td>2× child tx rollup proofs</td>
+                <td>Verifies left/right tree root continuity, sums fees &amp; DA blob payloads</td>
+                <td>Merged <code>TxRollupPublicInputs</code></td>
+              </tr>
+              <tr>
+                <td><code>BlockRoot</code> / <code>BlockMerge</code></td>
+                <td>Tx subtree + block metadata</td>
+                <td>Constructs 25-field <code>BlockHeader</code>, appends header hash to height-30 Archive tree</td>
+                <td><code>BlockRollupPublicInputs</code></td>
+              </tr>
+              <tr>
+                <td><code>BlobChunk</code> (×4)</td>
+                <td>1,024 fields + <code>eval_z</code> + <code>gamma</code></td>
+                <td>Evaluates chunk of BLS12-381 barycentric interpolation formula in parallel</td>
+                <td><code>BlobChunkOutput</code></td>
+              </tr>
+              <tr>
+                <td><code>CheckpointRoot</code></td>
+                <td><code>BlockMerge</code> + 4× <code>BlobChunk</code></td>
+                <td>Combines 4 blob chunks into <code>BlobAccumulator</code>, validates L1→L2 message tree root</td>
+                <td><code>CheckpointRollupPublicInputs</code></td>
+              </tr>
+              <tr>
+                <td><code>CheckpointMerge</code></td>
+                <td>2× checkpoint proofs</td>
+                <td>Verifies sequential archive roots, chains <code>BlobAccumulator</code> across checkpoints</td>
+                <td>Merged checkpoint state</td>
+              </tr>
+              <tr>
+                <td><code>EpochRoot</code></td>
+                <td>Final checkpoint fold</td>
+                <td>Finalizes <code>FinalBlobAccumulator</code> (<code>z</code>, <code>y</code>, <code>C</code>, <code>blobCommitmentsHash</code>), emits 113-field output</td>
+                <td><code>RootRollupPublicInputs</code> (113 <code>Fr</code>)</td>
+              </tr>
+              <tr>
+                <td><code>GlKeccakStark</code></td>
+                <td><code>EpochRoot</code> proof + 113 public fields</td>
+                <td>Goldilocks³ FRI/STARK over Keccak-256 transcript (D=3, W=16, q=28, pow=20)</td>
+                <td>52.8 KB L1 calldata proof</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="public-inputs" class="section">
+        <h2>4.2 113-Field <code>RootRollupPublicInputs</code> Layout</h2>
+        <p>
+          The ABI contract between Rust (<code>zkvm-rollup</code> / <code>node-prover</code>) and Solidity (<code>ZiskEpochVerifierPQ.sol</code>) is a fixed 113-element array of 32-byte canonical field words (<code>bytes32[113]</code>). Both Rust and Solidity hash this exact word sequence with domain-separated Keccak-256 to derive the epoch public-inputs digest verified inside the Goldilocks³ STARK.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Word Indices</th>
+                <th>Count</th>
+                <th>Field Name</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>[0..1]</code></td>
+                <td>2</td>
+                <td><code>previousArchive</code></td>
+                <td>Start-of-epoch Archive tree root + <code>nextAvailableLeafIndex</code></td>
+              </tr>
+              <tr>
+                <td><code>[2..3]</code></td>
+                <td>2</td>
+                <td><code>endArchive</code></td>
+                <td>End-of-epoch Archive tree root + <code>nextAvailableLeafIndex</code> (stored on L1)</td>
+              </tr>
+              <tr>
+                <td><code>[4..5]</code></td>
+                <td>2</td>
+                <td><code>outHash</code> / <code>chainId</code></td>
+                <td>Epoch L2→L1 outbox root and L1 chain identifier</td>
+              </tr>
+              <tr>
+                <td><code>[6..7]</code></td>
+                <td>2</td>
+                <td><code>version</code> / <code>vkTreeRoot</code></td>
+                <td>Protocol version and verification-key tree root</td>
+              </tr>
+              <tr>
+                <td><code>[8..9]</code></td>
+                <td>2</td>
+                <td><code>protocolContractsHash</code> / <code>proverId</code></td>
+                <td>Protocol contracts commitment and epoch prover identifier</td>
+              </tr>
+              <tr>
+                <td><code>[10..105]</code></td>
+                <td>96</td>
+                <td><code>checkpointHeaderHashes</code> &amp; <code>fees</code></td>
+                <td>Up to 32 checkpoint header hashes, coinbase recipients, and accumulated fee totals</td>
+              </tr>
+              <tr>
+                <td><code>[106]</code></td>
+                <td>1</td>
+                <td><code>blobPublicInputs.blobCommitmentsHash</code></td>
+                <td>Chained <code>sha256ToField</code> commitment over every EIP-4844 blob attached to the epoch</td>
+              </tr>
+              <tr>
+                <td><code>[107]</code></td>
+                <td>1</td>
+                <td><code>blobPublicInputs.z</code></td>
+                <td>Fiat-Shamir BLS12-381 evaluation challenge point <code>z</code></td>
+              </tr>
+              <tr>
+                <td><code>[108..110]</code></td>
+                <td>3</td>
+                <td><code>blobPublicInputs.y[0..3]</code></td>
+                <td>3-limb canonical representation of batched BLS12-381 evaluation scalar <code>y</code> (&lt; <code>BLS_MODULUS</code>)</td>
+              </tr>
+              <tr>
+                <td><code>[111..112]</code></td>
+                <td>2</td>
+                <td><code>blobPublicInputs.c[0..2]</code></td>
+                <td>2-limb compressed 48-byte BLS12-381 G1 batched KZG commitment <code>C</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="eip4844" class="section">
+        <h2>4.3 Real Ethereum L1 EIP-4844 Blob Integration</h2>
+        <p>
+          Classical Aztec posts transaction data availability to Ethereum L1 via <a href="https://eips.ethereum.org/EIPS/eip-4844" target="_blank" rel="noopener">EIP-4844</a> blob-carrying transactions (Type-3) and verifies KZG commitments via Ethereum's point-evaluation precompile (<code>0x0a</code>). Post-Quantum Aztec preserves full EIP-4844 DA parity on Ethereum Prague while keeping the entire L2 execution, proving, and L1 STARK verification strictly post-quantum (zero BN254 or secp256k1 precompiles).
+        </p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 960 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="EIP-4844 Multi-Tx Blob Settlement Flow">
+            <defs>
+              <marker id="arrEip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--cyan)"/>
+              </marker>
+            </defs>
+
+            <!-- Step 1: node-l1 bundle -->
+            <rect x="16" y="34" width="235" height="206" rx="10" fill="var(--bg-elev)" stroke="var(--accent)" stroke-width="1.5"/>
+            <text x="133" y="60" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">1. node-l1 Blob Bundle</text>
+            <text x="133" y="84" text-anchor="middle" fill="var(--text-muted)" font-size="11">c_kzg mainnet trusted setup</text>
+            <text x="133" y="104" text-anchor="middle" fill="var(--text-muted)" font-size="11">Computes (eval_z, γ) matching</text>
+            <text x="133" y="120" text-anchor="middle" fill="var(--text-muted)" font-size="11">zkvm-rollup Fiat-Shamir</text>
+            <text x="133" y="144" text-anchor="middle" fill="var(--text-muted)" font-size="11">B_agg = Σ γⁱ · B_i (mod r_BLS)</text>
+            <text x="133" y="164" text-anchor="middle" fill="var(--text-muted)" font-size="11">C_agg = KZG.Commit(B_agg)</text>
+            <text x="133" y="184" text-anchor="middle" fill="var(--text-muted)" font-size="11">π_agg = KZG.Prove(B_agg, z)</text>
+            <text x="133" y="210" text-anchor="middle" fill="var(--green)" font-size="11" font-weight="600">Chunks ≤ 6 blobs / Type-3 tx</text>
+
+            <!-- Step 2: postEpochBlobs -->
+            <rect x="285" y="34" width="295" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--cyan)" stroke-width="1.5"/>
+            <text x="432" y="58" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">2. Type-3 Tx 1..k-1: postEpochBlobs()</text>
+            <text x="432" y="79" text-anchor="middle" fill="var(--text-muted)" font-size="11">Checks blobhash(i) == 0x01 || sha256(C_i)[1..32]</text>
+            <text x="432" y="96" text-anchor="middle" fill="var(--text-muted)" font-size="11">Rejects extra sidecars: blobhash(n) == 0</text>
+            <text x="432" y="113" text-anchor="middle" fill="var(--text-muted)" font-size="11">Keyed by (epoch, msg.sender) → anti-griefing</text>
+
+            <!-- Step 3: submitEpochWithAttestationAndBlobs -->
+            <rect x="285" y="148" width="295" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--green)" stroke-width="1.5"/>
+            <text x="432" y="172" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">3. Final Type-3 Tx: submitEpoch...AndBlobs()</text>
+            <text x="432" y="193" text-anchor="middle" fill="var(--text-muted)" font-size="11">Absorbs final blob chunk via BLOBHASH (0x49)</text>
+            <text x="432" y="210" text-anchor="middle" fill="var(--text-muted)" font-size="11">Asserts acc == output.blobCommitmentsHash</text>
+            <text x="432" y="227" text-anchor="middle" fill="var(--text-muted)" font-size="11">Verifies Goldilocks³ STARK + ML-DSA-44 quorum</text>
+
+            <!-- Step 4: Precompile 0x0a + 0x0c -->
+            <rect x="615" y="34" width="328" height="206" rx="10" fill="var(--bg-elev)" stroke="var(--purple)" stroke-width="1.5"/>
+            <text x="779" y="58" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">4. Precompiles 0x0c (MSM) &amp; 0x0a (KZG)</text>
+            <text x="779" y="81" text-anchor="middle" fill="var(--text-muted)" font-size="11">γ = keccak256(blobCommitmentsHash || z) mod r</text>
+            <text x="779" y="99" text-anchor="middle" fill="var(--cyan)" font-size="11">EIP-2537 0x0c (BLS12_G1MSM):</text>
+            <text x="779" y="116" text-anchor="middle" fill="var(--text-muted)" font-size="11">Asserts compress(Σ γⁱ · P_i) == acc.c</text>
+            <text x="779" y="134" text-anchor="middle" fill="var(--text-muted)" font-size="11">(binds C_agg to BLOBHASH-verified P_i)</text>
+            <text x="779" y="158" text-anchor="middle" fill="var(--cyan)" font-size="11">EIP-4844 0x0a (pointEvaluation):</text>
+            <text x="779" y="175" text-anchor="middle" fill="var(--text-muted)" font-size="11">192 B = versionedHash || z || y || C || π_agg</text>
+            <text x="779" y="196" text-anchor="middle" fill="var(--green)" font-size="11" font-weight="600">Asserts ret == (4096, BLS_MODULUS)</text>
+            <text x="779" y="218" text-anchor="middle" fill="var(--text-muted)" font-size="11">0× 0x01 (ecrecover) · 0× 0x06/0x07/0x08 (BN254)</text>
+
+            <line x1="251" y1="80" x2="283" y2="80" stroke="var(--cyan)" stroke-width="1.5" marker-end="url(#arrEip)"/>
+            <line x1="251" y1="194" x2="283" y2="194" stroke="var(--cyan)" stroke-width="1.5" marker-end="url(#arrEip)"/>
+            <line x1="580" y1="194" x2="613" y2="137" stroke="var(--cyan)" stroke-width="1.5" marker-end="url(#arrEip)"/>
+          </svg>
+          <div class="diagram-caption">Figure 4.2 — Real Ethereum L1 EIP-4844 blob posting and on-chain verification across multi-transaction epochs (6 + 6 + 4 = 16 blobs per 16-block epoch).</div>
+        </div>
+
+        <h3>Security Invariants in <code>RollupEpochPQ.sol</code></h3>
+        <ul>
+          <li><strong>Irreversible EIP-4844 Latch (<code>enableEip4844Blobs()</code>):</strong> Once enabled at deployment/setup, legacy no-blob <code>submitEpoch</code> and <code>submitEpochWithAttestation</code> entrypoints unconditionally revert with <code>BlobsRequired()</code>.</li>
+          <li><strong>Cryptographic Aggregated Commitment Binding (EIP-2537 <code>0x0c</code>):</strong> Each posted blob provides its 128-byte uncompressed BLS12-381 G1 point <code>P_i</code>, compressed on-chain to 48-byte <code>C_i</code> and checked against <code>BLOBHASH(i)</code>. At settlement, the contract derives <code>γ = uint256(keccak256(blobCommitmentsHash || z)) mod r_BLS</code> (matching <code>zkvm-rollup</code> bit-for-bit), invokes Ethereum Prague's EIP-2537 <code>BLS12_G1MSM</code> precompile (<code>0x0c</code>) on <code>[(P_0, 1), …, (P_{k-1}, γ^{k-1})]</code> (also enforcing curve and prime-order subgroup membership), and asserts that compressing the MSM output equals <code>acc.c</code> before calling EIP-4844 <code>0x0a</code>.</li>
+          <li><strong>Per-Sender Griefing Isolation &amp; Retry Safety:</strong> Multi-transaction blob accumulators are keyed by <code>(epoch, msg.sender)</code>, and <code>clearEpochBlobs(epoch)</code> lets a poster cleanly reset uncommitted state for any unproven epoch on retry.</li>
+          <li><strong>Exact Sidecar Binding:</strong> For every attached blob index <code>i &lt; n</code>, the contract verifies <code>blobhash(i) == 0x01 || sha256(C_i)[1..32]</code> and asserts <code>blobhash(n) == bytes32(0)</code> so no extra unverified blobs can be smuggled in a Type-3 transaction.</li>
+          <li><strong>Canonical Limb Enforcement:</strong> Before calling precompile <code>0x0a</code>, the contract checks canonical bit-width bounds on <code>c[0..2]</code> and <code>y[0..3]</code> and rejects any <code>y &gt;= BLS_MODULUS</code>.</li>
+        </ul>
+      </section>
+
+      <section id="l1-stark" class="section">
+        <h2>4.4 Goldilocks³ Keccak STARK &amp; L1 Contract Suite</h2>
+        <p>
+          To eliminate BN254 pairing verification on Ethereum L1 without paying prohibitive post-quantum verification gas, the final <code>EpochRoot</code> statement is wrapped into a <strong>Goldilocks³ FRI/STARK</strong> whose Merkle commitments and Fiat-Shamir sponge use EVM-native <strong>Keccak-256</strong> (<code>l1/goldilocks-keccak-stark</code>).
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Contract</th>
+                <th>Responsibility</th>
+                <th>Classical Aztec v6.1.0 Equivalent</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Pil2StarkVerifier.sol</code></td>
+                <td>Hand-tuned Yul Goldilocks³ (<code>p = 2⁶⁴ - 2³² + 1</code>) FRI &amp; Keccak Merkle verifier (D=3, W=16, q=28, pow=20)</td>
+                <td><code>HonkVerifier.sol</code> (BN254 pairings)</td>
+              </tr>
+              <tr>
+                <td><code>ZiskEpochVerifierPQ.sol</code></td>
+                <td>Hashes 113-field <code>RootRollupPublicInputs</code> into STARK public digest, validates VK root and epoch continuity</td>
+                <td><code>RollupCore.sol</code> proof dispatch</td>
+              </tr>
+              <tr>
+                <td><code>RollupEpochPQ.sol</code></td>
+                <td>Manages <code>provenEpoch</code>, <code>archiveRoot</code>, EIP-4844 <code>BLOBHASH</code> + <code>0x0a</code> point evaluation, and validator committee quorum</td>
+                <td><code>Rollup.sol</code> + <code>Inbox.sol</code> / <code>Outbox.sol</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="rollup-metrics" class="section">
+        <h2>4.5 End-to-End Live Epoch Settlement Metrics</h2>
+        <p>
+          Measured on the live 4-validator cluster settling real <code>redb</code> multi-block epochs (16 live blocks per epoch, 16 EIP-4844 blobs posted across 3 Type-3 transactions of 6 + 6 + 4 blobs) against Anvil running the Ethereum <code>prague</code> hardfork:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>Epoch 1 (Blocks 1..=16)</th>
+                <th>Epoch 2 (Blocks 17..=32)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Rollup Stages Proved (<code>leanVM</code>)</td>
+                <td>66 stages (16 checkpoints + 4× parallel blob chunks)</td>
+                <td>66 stages (16 checkpoints + 4× parallel blob chunks)</td>
+              </tr>
+              <tr>
+                <td>Total <code>leanVM</code> Rollup Proving Time</td>
+                <td><code>15.13 s</code></td>
+                <td><code>14.25 s</code></td>
+              </tr>
+              <tr>
+                <td>Goldilocks³ Keccak STARK Wrap Time</td>
+                <td><code>1.98 s</code></td>
+                <td><code>2.04 s</code></td>
+              </tr>
+              <tr>
+                <td>Total End-to-End Epoch Proving Time</td>
+                <td><strong><code>17.12 s</code></strong></td>
+                <td><strong><code>16.30 s</code></strong></td>
+              </tr>
+              <tr>
+                <td>L1 Keccak STARK Proof Size</td>
+                <td><code>52.9 KB</code></td>
+                <td><code>52.9 KB</code></td>
+              </tr>
+              <tr>
+                <td>EIP-4844 Blobs Posted (Type-3 Txs)</td>
+                <td><code>16 blobs</code> (3 Type-3 txs: 6 + 6 + 4)</td>
+                <td><code>16 blobs</code> (3 Type-3 txs: 6 + 6 + 4)</td>
+              </tr>
+              <tr>
+                <td>EIP-2537 <code>0x0c</code> MSM + EIP-4844 <code>0x0a</code> Point-Eval</td>
+                <td><strong>Both Verified</strong> (<code>debug_traceTransaction</code>)</td>
+                <td><strong>Both Verified</strong> (<code>debug_traceTransaction</code>)</td>
+              </tr>
+              <tr>
+                <td>BN254 / secp256k1 Precompiles Invoked</td>
+                <td><strong><code>0</code></strong> (verified via <code>debug_traceTransaction</code>)</td>
+                <td><strong><code>0</code></strong> (verified via <code>debug_traceTransaction</code>)</td>
+              </tr>
+              <tr>
+                <td>L1 Settlement Gas Used</td>
+                <td><code>8,027,777 gas</code></td>
+                <td><code>8,069,879 gas</code></td>
+              </tr>
+              <tr>
+                <td>L1 Settlement Wall Time (3 txs)</td>
+                <td><code>4.90 s</code></td>
+                <td><code>2.18 s</code></td>
+              </tr>
+              <tr>
+                <td>On-Chain vs. Live Cluster <code>archiveRoot</code></td>
+                <td><strong>Bit-identical</strong></td>
+                <td><strong>Bit-identical</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>Chapter Navigation:</strong> Next — <a href="client-and-guide.html">Chapter 5: Client SDK, Browser PQ Wallet, Workspace Crate Map, Benchmarks &amp; Quick-Start Guide →</a>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="nav.js"></script>
+</body>
+</html>

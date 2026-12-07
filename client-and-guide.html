@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chapter 5: Client SDK, Browser Wallet, Crate Map &amp; Benchmarks — Post-Quantum Aztec</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-dot"></div>
+      <div class="topbar-title">Post-Quantum Aztec — Engineering Specification</div>
+      <span class="pill accent">Chapter 5: Client &amp; Guide</span>
+    </div>
+    <div class="topbar-right">
+      <a class="btn" href="index.html">Overview</a>
+      <button class="btn" id="themeToggle" type="button">Dark / Light</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <div class="sidebar-label">Handbook Chapters</div>
+      <a href="index.html">0. System Architecture</a>
+      <a href="state-and-crypto.html">1. State Model &amp; PQ Instantiation</a>
+      <a href="zkvm-and-compilers.html">2. Modified leanVM &amp; Compilers</a>
+      <a href="node-and-consensus.html">3. Node, P2P &amp; Two-Lane Sequencer</a>
+      <a href="rollup-and-l1.html">4. Rollup DAG, Blobs &amp; Ethereum L1</a>
+      <a href="client-and-guide.html" class="active-page">5. SDK, Wallet, Crates &amp; Benchmarks</a>
+      <a href="#sdk-wallet" class="sub-link active">5.1 @aztec/pq-sdk &amp; Browser PQ Wallet</a>
+      <a href="#crate-map" class="sub-link">5.2 Repository &amp; Workspace Crate Map</a>
+      <a href="#quickstart" class="sub-link">5.3 Engineer Quick-Start Guide</a>
+      <a href="#benchmark-matrix" class="sub-link">5.4 Complete Verified Benchmark Matrix</a>
+      <a href="#production-scope" class="sub-link">5.5 Remaining Production Hardening Scope</a>
+    </nav>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Chapter 5: Client SDK, Browser PQ Wallet, Workspace Map &amp; Engineering Guide</h1>
+        <p>
+          This chapter documents the developer-facing surfaces of Post-Quantum Aztec — the TypeScript SDK (<code>@aztec/pq-sdk</code>), the live browser-WASM PQ Token Wallet web application (<code>apps/pq-wallet/</code>), the CLI (<code>aztec-pq-cli</code>), the full monorepo crate map, reproducible quick-start commands, verified end-to-end benchmarks, and remaining pre-mainnet hardening items.
+        </p>
+      </section>
+
+      <section id="sdk-wallet" class="section">
+        <h2>5.1 <code>@aztec/pq-sdk</code> &amp; Browser PQ Wallet Application</h2>
+        <p>
+          Applications interact with the Post-Quantum Aztec network through <code>@aztec/pq-sdk</code> (<code>sdk/pq-sdk/</code>), which runs identically in Node.js and modern browsers with <code>Cross-Origin-Opener-Policy: same-origin</code> and <code>Cross-Origin-Embedder-Policy: require-corp</code> headers (enabling <code>SharedArrayBuffer</code> for multi-threaded <code>wasm-bindgen-rayon</code> proving).
+        </p>
+
+        <div class="card-grid">
+          <div class="card">
+            <h3><code>@aztec/pq-sdk</code> Modules</h3>
+            <ul>
+              <li><strong><code>PqAccount</code>:</strong> Generates and persists <code>SLH-DSA-BLAKE3-128s</code> signing keys, <code>ML-KEM-768</code> encapsulation/decapsulation keys, and canonical <code>pq1-fr</code> account addresses.</li>
+              <li><strong><code>PqProverWorker</code>:</strong> Runs the compiled Rust <code>leanVM</code> WASM prover (<code>@aztec/zkvm</code>, <code>simd128</code> + <code>atomics</code>) inside a Web Worker pool (2–8 threads).</li>
+              <li><strong><code>PqWallet</code>:</strong> Builds metered <code>StatementV3</code> payloads, signs <code>SLH-DSA</code> AuthWit, performs non-interactive <code>ML-KEM-768</code> note encryption/scanning, and submits proofs over JSON-RPC.</li>
+              <li><strong><code>PqNodeClient</code>:</strong> Typed JSON-RPC client for <code>getNodeInfo</code>, <code>getChainTips</code>, <code>getBlockHeader</code>, <code>getPublicStorage</code>, <code>getMembershipWitness</code>, <code>node_registerContractClass</code>, <code>node_deployContractInstance</code>, and <code>sendTx</code>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Browser PQ Wallet SPA (<code>apps/pq-wallet/</code>)</h3>
+            <ul>
+              <li><strong>Zero-Custody Browser Proving:</strong> All private &amp; public transactions are proven client-side in browser WASM (<code>~620–1,220 ms</code> per tx, <code>~341 KB</code> proof) with real-time L2 block and L1 epoch telemetry.</li>
+              <li><strong>Dual-Mode Token Operations:</strong> Create multiple PQ wallets, deploy or connect to the unified <code>leanVM</code> <code>PqToken</code> contract, mint and transfer both <strong>Private</strong> (ML-KEM-768 notes + SLH-DSA AuthWit + nullifiers) and <strong>Public</strong> (Sequencer Lane 2) balances.</li>
+              <li><strong>Proxy &amp; Isolation Server:</strong> <code>server.mjs</code> serves static SPA assets, rewrites ESM specifiers, enforces strict COOP/COEP/CORP headers, and proxies <code>/api/rpc</code> and <code>/api/chain-status</code> to the local validator cluster and Anvil L1.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="crate-map" class="section">
+        <h2>5.2 Repository &amp; Workspace Crate Map</h2>
+        <p>
+          All source code lives in a single canonical monorepo: <code>AztecProtocol/aztec-zkvm</code>.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Directory / Crate</th>
+                <th>Language</th>
+                <th>Responsibility</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>vm/crates/lean_vm_core</code></td>
+                <td>Rust</td>
+                <td>Modified <code>leanVM</code> v7 ISA, <code>Op::RwMem</code>, WHIR/GKR prover &amp; verifier, SizeClasses (<code>c20</code>–<code>c24</code>), AVX-512 / WASM <code>simd128</code></td>
+              </tr>
+              <tr>
+                <td><code>vm/crates/noir2lean</code></td>
+                <td>Rust</td>
+                <td>Noir ACIR → <code>leanVM</code> bytecode compiler for private contract functions</td>
+              </tr>
+              <tr>
+                <td><code>vm/crates/rv2lean</code></td>
+                <td>Rust</td>
+                <td>RISC-V <code>RV32IM</code> ELF → <code>leanVM</code> transpiler with unified host-call ABI for public contracts</td>
+              </tr>
+              <tr>
+                <td><code>vm/bindings/zkvm-js</code></td>
+                <td>Rust / WASM / TS</td>
+                <td><code>@aztec/zkvm</code> browser &amp; Node.js WASM prover bindings (<code>wasm-bindgen-rayon</code>)</td>
+              </tr>
+              <tr>
+                <td><code>client/pxe-pq1fr</code>, <code>client/exec</code>, <code>client/sync</code></td>
+                <td>Rust</td>
+                <td><code>pq1-fr</code> BLAKE3/T253 primitives, <code>SLH-DSA-BLAKE3-128s</code>, <code>ML-KEM-768</code> note encryption, private kernel execution &amp; log sync</td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-p2p</code></td>
+                <td>Rust</td>
+                <td><code>AZP2P1</code> hybrid X25519+ML-KEM-768 / ML-DSA-44 transport, <code>AZPEX1</code> signed peer exchange, rate-limited <code>BlockSyncRequest</code></td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-mempool</code></td>
+                <td>Rust</td>
+                <td><code>StatementV3</code> verification, gas metering, anti-DDoS proof gating, in-node proof aggregation</td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-sequencer</code></td>
+                <td>Rust</td>
+                <td>Two-Lane Sequencer (parallel private Lane 1 + sequential <code>leanVM</code>/RV32IM public Lane 2) &amp; Merkle trees</td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-storage</code></td>
+                <td>Rust</td>
+                <td>27-table single-file <code>redb</code> ACID persistence for blocks, trees, contracts, logs, and signed proposals</td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-consensus</code></td>
+                <td>Rust</td>
+                <td>Rotating slot-leader consensus, <code>ML-DSA-44</code> block proposals &amp; epoch attestations</td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-l1</code></td>
+                <td>Rust</td>
+                <td>Ethereum L1 publisher, real <code>c_kzg</code> EIP-4844 blob commitments/proofs &amp; Type-3 sidecar submission</td>
+              </tr>
+              <tr>
+                <td><code>node/crates/node-prover</code> &amp; <code>node/crates/node-runner</code></td>
+                <td>Rust</td>
+                <td>Live validator binary (<code>aztec-pq-node</code>), continuous <code>prove-daemon</code>, and testnet orchestration binary (<code>aztec-pq-testnet</code>)</td>
+              </tr>
+              <tr>
+                <td><code>rollup/crates/zkvm-rollup</code></td>
+                <td>Rust</td>
+                <td>9-circuit Zero-ZisK rollup DAG, 4-chunk parallel BLS12-381 blob evaluation, 113-field <code>RootRollupPublicInputs</code></td>
+              </tr>
+              <tr>
+                <td><code>l1/goldilocks-keccak-stark</code></td>
+                <td>Rust / Solidity</td>
+                <td>Goldilocks³ Keccak STARK prover, <code>Pil2StarkVerifier.sol</code>, <code>ZiskEpochVerifierPQ.sol</code>, <code>RollupEpochPQ.sol</code> (EIP-4844 + <code>0x0a</code>)</td>
+              </tr>
+              <tr>
+                <td><code>sdk/pq-sdk</code> &amp; <code>apps/pq-wallet</code></td>
+                <td>TypeScript / JS</td>
+                <td><code>@aztec/pq-sdk</code> client library and browser PQ Token Wallet web application + Playwright E2E suite</td>
+              </tr>
+              <tr>
+                <td><code>tools/testnet/</code></td>
+                <td>Bash</td>
+                <td>One-command continuous 4-validator testnet launcher (<code>start_local_testnet.sh</code>) and 5-phase E2E harness (<code>e2e_testnet.sh</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="quickstart" class="section">
+        <h2>5.3 Engineer Quick-Start Guide</h2>
+        <p>
+          Start a continuous 4-validator Post-Quantum Aztec testnet (Anvil Prague L1 + 4 <code>aztec-pq-node</code> validators + continuous <code>prove-daemon</code> + Browser PQ Wallet on port 3000):
+        </p>
+
+        <pre><code># 1. Start the continuous local testnet + Browser PQ Wallet
+./tools/testnet/start_local_testnet.sh \
+  --dir /tmp/aztec-pq-testnet \
+  --epoch-size-blocks 8 \
+  --slot-time-ms 3000 \
+  --with-wallet \
+  --wallet-port 3000
+
+# 2. Run the full 5-phase E2E testnet verification (includes EIP-4844 blobs,
+#    SIGKILL crash recovery, redb persistence, and continuous Epoch 2 settlement)
+./tools/testnet/e2e_testnet.sh
+
+# 3. Run the Headless Chromium browser wallet E2E suite
+node apps/pq-wallet/test/e2e_wallet_app.mjs
+
+# 4. Run Ethereum L1 Solidity &amp; EIP-4844 negative tamper tests
+cd l1/goldilocks-keccak-stark/contracts &amp;&amp; forge test -vv</code></pre>
+      </section>
+
+      <section id="benchmark-matrix" class="section">
+        <h2>5.4 Complete Verified Benchmark Matrix</h2>
+        <p>
+          All benchmarks below were measured on the canonical repository with zero experimental override flags:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Subsystem / Benchmark</th>
+                <th>Measured Result</th>
+                <th>Environment / Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Browser WASM Private Mint / Transfer Prove</td>
+                <td><code>621 ms – 1,218 ms</code></td>
+                <td>Headless Chromium 145, 8 WASM threads (<code>simd128</code> + <code>SharedArrayBuffer</code>), <code>~341 KB</code> proof</td>
+              </tr>
+              <tr>
+                <td>Browser WASM Private Transfer (SLH-DSA + ML-KEM)</td>
+                <td><code>847.7 ms</code></td>
+                <td>Real <code>SLH-DSA-BLAKE3-128s</code> AuthWit + <code>ML-KEM-768</code> encrypted note logs</td>
+              </tr>
+              <tr>
+                <td><code>CheckpointRoot</code> Proving</td>
+                <td><code>412.9 ms</code></td>
+                <td>Native x86-64 AVX-512 release build</td>
+              </tr>
+              <tr>
+                <td>4× Parallel <code>BlobChunk</code> Wall Time</td>
+                <td><code>2,160.6 ms</code></td>
+                <td>4 parallel BLS12-381 barycentric evaluation chunks</td>
+              </tr>
+              <tr>
+                <td><code>EpochRoot</code> Proving</td>
+                <td><code>350.1 ms</code></td>
+                <td>Native x86-64 AVX-512 release build</td>
+              </tr>
+              <tr>
+                <td>Full 16-Block Live Epoch Proving (66 stages)</td>
+                <td><code>16.30 s – 17.12 s</code></td>
+                <td>Includes 16 checkpoints, 4× parallel blob chunks, and Goldilocks³ Keccak STARK wrap (<code>1.98–2.04 s</code>)</td>
+              </tr>
+              <tr>
+                <td>Ethereum L1 EIP-4844 Epoch Settlement</td>
+                <td><code>8.03M – 8.07M gas</code> / <code>2.18 – 4.90 s</code></td>
+                <td>Anvil Prague, 16 real EIP-4844 blobs (3 Type-3 txs), <code>0x0c</code> G1MSM + <code>0x0a</code> point-eval verified, <code>0</code> BN254/secp256k1 precompiles</td>
+              </tr>
+              <tr>
+                <td>Solidity L1 Test Suite (<code>forge test</code>)</td>
+                <td><code>36 / 36 passed</code></td>
+                <td>Includes positive &amp; negative EIP-4844 blob, <code>0x0c</code> MSM binding, and retry-isolation tests</td>
+              </tr>
+              <tr>
+                <td>Core Rollup &amp; Node Release Test Suite</td>
+                <td><code>104 / 104 passed</code></td>
+                <td><code>zkvm-rollup</code> (16), <code>node-prover</code> (20), <code>node-l1</code> (34), <code>node-runner</code> (34)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="production-scope" class="section">
+        <h2>5.5 Remaining Production Hardening Scope</h2>
+        <p>
+          While the complete post-quantum protocol stack — from browser WASM proving and unified <code>leanVM</code>/RV32IM contract execution through hybrid PQ P2P, <code>redb</code> persistence, 9-circuit rollup proving, and real Ethereum L1 EIP-4844 blob settlement — is operational end-to-end, mainnet launch requires standard pre-production hardening outside the scope of this architecture implementation:
+        </p>
+        <ul>
+          <li><strong>External Cryptography &amp; Formal Verification Audit:</strong> Independent third-party review of the modified <code>leanVM</code> WHIR/GKR soundness parameters, <code>Op::RwMem</code> constraints, Goldilocks³ Keccak STARK verifier Yul, and <code>RollupEpochPQ.sol</code>.</li>
+          <li><strong>Multi-Region WAN Chaos &amp; Adversarial Fuzzing:</strong> Extended geo-distributed P2P partition, Byzantine equivocation, and mempool DDoS stress testing under real internet latency and packet loss.</li>
+          <li><strong>Validator Key Management &amp; Operations:</strong> Hardware security module (HSM) / remote-signer integration for validator <code>ML-DSA-44</code> keys, Prometheus/Grafana observability dashboards, and L1 fee-bumping / blob-base-fee escalation policies for Ethereum mainnet congestion.</li>
+        </ul>
+
+        <div class="callout">
+          <strong>Handbook Complete:</strong> Return to <a href="index.html">Chapter 0: System Architecture Overview</a>.
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="nav.js"></script>
+</body>
+</html>

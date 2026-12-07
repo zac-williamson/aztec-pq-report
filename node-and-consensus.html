@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chapter 3: Node, PQ P2P, Consensus &amp; Two-Lane Sequencer — Post-Quantum Aztec</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-dot"></div>
+      <div class="topbar-title">Post-Quantum Aztec — Engineering Specification</div>
+      <span class="pill accent">Chapter 3: Node &amp; Consensus</span>
+    </div>
+    <div class="topbar-right">
+      <a class="btn" href="index.html">Overview</a>
+      <button class="btn" id="themeToggle" type="button">Dark / Light</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <div class="sidebar-label">Handbook Chapters</div>
+      <a href="index.html">0. System Architecture</a>
+      <a href="state-and-crypto.html">1. State Model &amp; PQ Instantiation</a>
+      <a href="zkvm-and-compilers.html">2. Modified leanVM &amp; Compilers</a>
+      <a href="node-and-consensus.html" class="active-page">3. Node, P2P &amp; Two-Lane Sequencer</a>
+      <a href="#p2p" class="sub-link active">3.1 AZP2P1, AZPEX1 &amp; Block Sync</a>
+      <a href="#aggregation" class="sub-link">3.2 DDoS Gate &amp; In-Node Aggregation</a>
+      <a href="#consensus-redb" class="sub-link">3.3 Consensus &amp; Single-DB redb</a>
+      <a href="#two-lane" class="sub-link">3.4 Two-Lane Sequencer &amp; Trees</a>
+      <a href="#node-benchmarks" class="sub-link">3.5 Parallel Block Benchmarks</a>
+
+      <a href="rollup-and-l1.html">4. Rollup DAG, Blobs &amp; Ethereum L1</a>
+      <a href="client-and-guide.html">5. SDK, Wallet, Crates &amp; Benchmarks</a>
+    </nav>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Chapter 3: Validator Node, Hybrid PQ P2P, Consensus &amp; Two-Lane Sequencer</h1>
+        <p>
+          <code>aztec-pq-node</code> (<code>node/crates/node-runner</code> and supporting crates) implements a complete, crash-safe validator node: hybrid post-quantum encrypted P2P networking, signed peer discovery, anti-DDoS proof verification and in-node aggregation, rotating slot-leader consensus, rate-limited missed-block recovery, a two-lane parallel private / sequential RISC-V public sequencer, and single-database <code>redb</code> ACID persistence.
+        </p>
+      </section>
+
+      <section id="p2p">
+        <h2>
+          <span>3.1 Hybrid PQ Transport (<code>AZP2P1</code>), Discovery (<code>AZPEX1</code>) &amp; Missed-Block Catch-Up</span>
+          <span class="pill accent">Zero Classical-Only Fallback</span>
+        </h2>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Protocol</th>
+                <th>Wire Spec &amp; Cryptographic Binding</th>
+                <th>Bounds &amp; Security Controls</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong><code>AZP2P1</code> Transport</strong><br/><code>node-p2p/src/handshake.rs</code></td>
+                <td>Hybrid <code>X25519 + ML-KEM-768</code> key exchange (<code>suite = 0x01</code>; <code>ek = 1,184 B</code>, <code>ct = 1,088 B</code>) + mutual <code>ML-DSA-44</code>/<code>SLH-DSA</code> auth + 32 B transcript confirmation tags + <code>ChaCha20Poly1305</code> sequence-bound AEAD frames</td>
+                <td>Classical suite <code>0x00</code> unconditionally rejected; <code>MAX_HANDSHAKE_MSG_BYTES = 32 KiB</code>; <code>16,384</code>-entry replay cache; <code>10 s</code> handshake &amp; partial-frame timeouts</td>
+              </tr>
+              <tr>
+                <td><strong><code>AZPEX1</code> Discovery</strong><br/><code>node-p2p/src/discovery.rs</code></td>
+                <td>Signed <code>PeerRecord</code> (domain <code>"aztec-pq/fr1/p2p-peer-record"</code>, max 8 listen addrs) exchanged over encrypted sessions; automatic outbound dialing to newly discovered peers</td>
+                <td><code>PeerTable</code> cap: 256 peers, 16 per <code>/16</code> IPv4 or <code>/32</code> IPv6 prefix, 30 min TTL, 60 s max clock skew, token bucket (burst 8, 4 msg/s)</td>
+              </tr>
+              <tr>
+                <td><strong>Versioned Gossip</strong><br/><code>node-p2p/src/{topic,gossip}.rs</code></td>
+                <td>Topic: <code>aztec/v7/pq1-fr/{program_set_root[..8]}/{channel}</code> across channels <code>tx</code>, <code>attest</code>, <code>proposal</code>, <code>pex</code>, <code>tx-agg</code>, <code>tx-shard/{id}</code>; envelope magic <code>"AZGP"</code></td>
+                <td>Max envelope <code>1 MiB + 32 KiB</code>; <code>PeerScorer</code> instant ban at <code>-100</code> on invalid signatures or proofs; strict topic &amp; channel validation</td>
+              </tr>
+              <tr>
+                <td><strong>P2P Block Catch-Up</strong><br/><code>node-runner/src/{p2p,runner}.rs</code></td>
+                <td>Point-to-point <code>BlockSyncRequest</code> (<code>MSG_KIND = 6</code>, 7 B wire frame: <code>from_block: u32</code> + <code>max_blocks: u16</code>). Peers respond with stored leader-signed <code>SignedBlockProposal</code>s from <code>redb</code></td>
+                <td><code>MAX_BLOCK_SYNC_BATCH = 32</code>; dual-layer <code>250 ms</code> per-session &amp; per-<code>PeerId</code> rate limits; round-robin single-peer querying (zero N&times; amplification); zero blind trust (synced blocks pass full leader sig + re-execution)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="aggregation">
+        <h2>
+          <span>3.2 Anti-DDoS Ingress Gate &amp; Concurrent In-Node Proof Aggregation</span>
+          <span class="pill green">4.94–5.83 Merges/s per Host</span>
+        </h2>
+        <p>
+          Verifying or recursively merging user ZK proofs is CPU-intensive. To prevent verification-amplification DDoS attacks, <code>node-p2p/src/agg_gossip.rs</code> and <code>node-prover/src/in_node_agg.rs</code> enforce a strict <strong>cheap-before-expensive</strong> ingress pipeline before dispatching concurrent merges:
+        </p>
+        <ol>
+          <li><strong>Upfront Wire &amp; Replay Filtering:</strong> Enforces byte caps (<code>AggregatedTxBatch</code> magic <code>"AZAB"</code>: max 64 txs, 2 MiB proof, 2 MiB statements), checks the <code>16,384</code>-entry <code>SeenSubsetCache</code>, and validates deterministic nullifier sharding (<code>shard = u16_le(BLAKE3_keyed("aztec-pq/fr1/agg-shard", primary_nf)[..2]) % num_shards</code>).</li>
+          <li><strong>State &amp; Economic Pre-Checks:</strong> Enforces intra-batch nullifier disjointness, <code>min_expiry_slack = 24 s</code>, <code>12 s</code> tx lock TTL, max 8 in-flight txs per fee payer, cumulative FeeJuice reservation, and per-peer CPU (<code>1,000 ms/s</code>, burst <code>2,000 ms</code>) + byte (<code>50 MB/s</code>, burst <code>100 MB</code>) token buckets.</li>
+          <li><strong>Off-Loop Verification &amp; Parallel <code>ScopedPool</code> Merging:</strong> Validated leaves are pre-replayed and merged in parallel 2&rarr;1 binary trees across isolated worker pools (4 workers &times; 4 threads by default, zero global proving mutex), emitting <code>"AZAP"</code> aggregate proofs bound to <code>AggKey</code>.</li>
+        </ol>
+      </section>
+
+      <section id="consensus-redb">
+        <h2>
+          <span>3.3 Rotating-Leader Consensus &amp; Single-DB <code>redb</code> ACID Persistence</span>
+          <span class="pill blue">Crash-Safe Single-Txn Commits</span>
+        </h2>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Deterministic Slot-Leader Consensus</h3>
+            <ul style="font-size:13.5px; margin-bottom:0;">
+              <li><strong>Leader Rotation:</strong> For every block/slot, <code>leader = (slot % committee.len()) as u16</code>. When the mempool is empty, the active leader produces continuous heartbeat blocks on <code>slot_time_ms</code> (default <code>3,000 ms</code>).</li>
+              <li><strong>Proposal Verification &amp; Buffering:</strong> Out-of-order future proposals (<code>cur + 1 .. cur + 64</code>) must pass <code>ML-DSA-44</code> committee signature verification and digest deduplication <em>before</em> entering the bounded 4-slot height bucket.</li>
+              <li><strong>Follower Re-Execution &amp; Quorum:</strong> Followers verify every tx proof, deterministically re-execute Lane 1 + Lane 2, assert exact header/archive/attestation-payload parity, and broadcast signed <code>CommitteeAttestation</code>s toward <code>AtLeastTwoThirds</code> (&lceil;2S/3&rceil;) quorum.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Single-DB <code>world_state.redb</code> Schema (27 Tables)</h3>
+            <p style="font-size:13.5px;">
+              <code>WorldStateStore</code> and <code>RunnerStore</code> share one <code>Arc&lt;redb::Database&gt;</code> so every block commit or reorg rollback executes inside a <strong>single atomic ACID write transaction</strong> (zero split-brain between Merkle trees and runner metadata on <code>SIGKILL</code>):
+            </p>
+            <ul style="font-size:13px; margin-bottom:0;">
+              <li><strong><code>WorldStateStore</code> (20 tables):</strong> <code>ws_meta</code>, leaf/node tables for all 5 Merkle trees (plus <code>by_key</code> indices for indexed Nullifier &amp; PublicData), <code>block_headers</code>, <code>block_effects</code>, <code>anchor_index</code>, <code>undo_log</code>, <code>contract_classes</code>, <code>contract_instances</code>.</li>
+              <li><strong><code>RunnerStore</code> (7 tables):</strong> <code>runner_meta</code>, <code>logs_by_tag</code>, <code>tx_statuses</code>, <code>mined_txs</code>, <code>block_witnesses</code>, <code>attestation_bundles</code>, <code>signed_proposals</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="two-lane">
+        <h2>
+          <span>3.4 Two-Lane Sequencer &amp; Batch-Parallel State Transitions</span>
+          <span class="pill green">Bit-Identical Roots at 9.48&times; Speedup</span>
+        </h2>
+        <p>
+          Private-only transactions prove execution locally against an immutable anchor block and have zero cross-transaction read dependencies; only public smart contract calls read/write shared mutable state in order. <code>node-sequencer</code> and <code>node-world-state</code> exploit this separation via a <strong>Two-Lane Block Pipeline</strong> that produces bit-for-bit identical Merkle roots to sequential execution:
+        </p>
+
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 1000 280" width="1000" height="280" role="img" aria-label="Two-Lane Sequencer and Sort-Once Batch Tree Insertion">
+            <defs>
+              <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+              </marker>
+            </defs>
+
+            <!-- Lane 1 -->
+            <rect x="14" y="16" width="600" height="248" rx="10" fill="rgba(4,120,87,0.05)" stroke="#047857" stroke-width="1.6" stroke-dasharray="6,4"/>
+            <text x="28" y="38" font-size="12" font-weight="700" fill="#047857">LANE 1: PARALLEL PRIVATE FAST-LANE (ALL CORES)</text>
+
+            <rect x="28" y="52" width="265" height="92" rx="8" fill="#ffffff" stroke="#047857" stroke-width="1.5"/>
+            <text x="40" y="72" font-size="12" font-weight="700" fill="#0f172a">1. Parallel Preflight &amp; Filtering</text>
+            <text x="40" y="90" font-size="11" fill="#475569">&bull; Fee-priority sort &amp; rayon anchor checks</text>
+            <text x="40" y="106" font-size="11" fill="#475569">&bull; Read-only nullifier existence check vs R_0</text>
+            <text x="40" y="122" font-size="11" fill="#475569">&bull; Single-pass O(N) intra-block dedup &amp;</text>
+            <text x="40" y="136" font-size="11" fill="#475569">  FeeJuice balance reservation</text>
+
+            <rect x="28" y="158" width="265" height="92" rx="8" fill="#ffffff" stroke="#047857" stroke-width="1.5"/>
+            <text x="40" y="178" font-size="12" font-weight="700" fill="#0f172a">2. Bottom-Up NoteHash Splice</text>
+            <text x="40" y="196" font-size="11" fill="#475569">&bull; Pad each tx to height-6 subtree (64 leaves)</text>
+            <text x="40" y="212" font-size="11" fill="#475569">&bull; Hash full batch subtree bottom-up once</text>
+            <text x="40" y="228" font-size="11" fill="#475569">&bull; Deduplicate shared ancestors up to H=42</text>
+            <text x="40" y="242" font-size="10.5" fill="#047857" font-weight="600">~4,138 hashes vs 172,032 sequential (~41x)</text>
+
+            <line x1="293" y1="98" x2="325" y2="98" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr3)"/>
+            <line x1="293" y1="204" x2="325" y2="204" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr3)"/>
+
+            <rect x="329" y="52" width="271" height="198" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+            <text x="341" y="72" font-size="12" font-weight="700" fill="#064e3b">3. Sort-Once Indexed Nullifier Batch</text>
+            <text x="341" y="92" font-size="11" fill="#065f46">Final linked-list depends only on value set</text>
+            <text x="341" y="107" font-size="11" fill="#065f46">&amp; assigned indices, never insertion order:</text>
+            <text x="341" y="128" font-size="11" fill="#0f172a">a) Assign slots old_next + i in parallel</text>
+            <text x="341" y="145" font-size="11" fill="#0f172a">b) Sort (nullifier, idx) once across cores</text>
+            <text x="341" y="162" font-size="11" fill="#0f172a">c) Lookup low_leaf gaps in parallel vs R_0</text>
+            <text x="341" y="179" font-size="11" fill="#0f172a">d) Update each shared low_leaf ONCE &amp;</text>
+            <text x="341" y="194" font-size="11" fill="#0f172a">   chain bucket leaves in memory</text>
+            <text x="341" y="211" font-size="11" fill="#0f172a">e) Splice modified + new leaves bottom-up</text>
+            <text x="341" y="234" font-size="10.5" fill="#047857" font-weight="600">+ Batched FeeJuice writes &amp; lazy Arc undo</text>
+
+            <line x1="614" y1="140" x2="652" y2="140" stroke="#64748b" stroke-width="2" marker-end="url(#arr3)"/>
+
+            <!-- Lane 2 -->
+            <rect x="656" y="16" width="330" height="248" rx="10" fill="rgba(29,78,216,0.05)" stroke="#1d4ed8" stroke-width="1.6" stroke-dasharray="6,4"/>
+            <text x="670" y="38" font-size="12" font-weight="700" fill="#1d4ed8">LANE 2: SEQUENTIAL PUBLIC RISC-V TAIL</text>
+
+            <rect x="670" y="52" width="302" height="198" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+            <text x="682" y="72" font-size="12" font-weight="700" fill="#1e3a8a">Deterministic rv2lean ELF Execution</text>
+            <text x="682" y="92" font-size="11" fill="#475569">Runs only for txs with public calls:</text>
+            <text x="682" y="112" font-size="11" fill="#0f172a">&bull; Verifies hash_public_bytecode(ELF) &amp;</text>
+            <text x="682" y="127" font-size="11" fill="#0f172a">  ContractClass public commitment</text>
+            <text x="682" y="146" font-size="11" fill="#0f172a">&bull; Executes SETUP -&gt; APP_LOGIC -&gt; TEARDOWN</text>
+            <text x="682" y="165" font-size="11" fill="#0f172a">&bull; Enforces DA &amp; L2 gas limits (OOG revert)</text>
+            <text x="682" y="184" font-size="11" fill="#0f172a">&bull; Enforces op.contract_address == target</text>
+            <text x="682" y="199" font-size="11" fill="#475569">  and public_leaf_slot(addr, slot) siloing</text>
+            <text x="682" y="218" font-size="11" fill="#0f172a">&bull; Rolls back revertible writes on revert;</text>
+            <text x="682" y="233" font-size="11" fill="#047857" font-weight="600">  atomic single-txn redb commit at end</text>
+          </svg>
+          <div class="diagram-caption">Figure 3.1 — Two-Lane Sequencer pipeline separating parallel private state transitions (Lane 1) from sequential RISC-V ELF public execution (Lane 2).</div>
+        </div>
+      </section>
+
+      <section id="node-benchmarks">
+        <h2>
+          <span>3.5 Measured Two-Lane Sequencer &amp; World State Throughput (<code>--release</code>)</span>
+          <span class="pill green">Dual-Socket AMD EPYC 7R13</span>
+        </h2>
+        <p>
+          Measured with 4 note hashes, 4 nullifiers, and 1 FeeJuice payment per transaction (+256 queued mempool txs for revalidation), asserting bit-for-bit identical Merkle roots against the sequential reference:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Node Component</th>
+                <th>Batch Size</th>
+                <th>Sequential Baseline</th>
+                <th>Parallel Batch (Lane 1)</th>
+                <th>Speedup</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>WorldState::apply_block_effects</code></td>
+                <td>64 txs</td>
+                <td><code>6.44 ms</code> (9,934 TPS)</td>
+                <td><code>3.05 ms</code> (20,972 TPS)</td>
+                <td><span class="pill green">2.11&times;</span></td>
+              </tr>
+              <tr>
+                <td><code>WorldState::apply_block_effects</code></td>
+                <td>256 txs</td>
+                <td><code>26.90 ms</code> (9,517 TPS)</td>
+                <td><code>6.10 ms</code> (41,933 TPS)</td>
+                <td><span class="pill green">4.41&times;</span></td>
+              </tr>
+              <tr>
+                <td><code>WorldState::apply_block_effects</code></td>
+                <td>1,024 txs</td>
+                <td><code>109.25 ms</code> (9,373 TPS)</td>
+                <td><code>18.90 ms</code> (54,171 TPS)</td>
+                <td><span class="pill green">5.78&times;</span></td>
+              </tr>
+              <tr>
+                <td><code>Sequencer::build_block</code></td>
+                <td>1,024 txs</td>
+                <td><code>121.32 ms</code></td>
+                <td><code>13.81 ms</code></td>
+                <td><span class="pill green">8.78&times;</span></td>
+              </tr>
+              <tr>
+                <td><code>NodeState::build_and_apply_block</code> (+256 pooled)</td>
+                <td>1,024 txs</td>
+                <td><code>512.82 ms</code> (1,997 TPS)</td>
+                <td><code>54.11 ms</code> (18,925 TPS)</td>
+                <td><span class="pill green">9.48&times;</span></td>
+              </tr>
+              <tr>
+                <td><code>zkvm-rollup</code> End-to-End ZK-IOP (24&times;2T pool)</td>
+                <td>64 txs (128 proofs)</td>
+                <td><code>17,154.7 ms</code> (3.73 tx/s)</td>
+                <td><code>2,154.4 ms</code> (29.71 tx/s)</td>
+                <td><span class="pill green">7.96&times;</span></td>
+              </tr>
+              <tr>
+                <td><code>zkvm-rollup</code> End-to-End ZK-IOP (24&times;2T pool)</td>
+                <td>256 txs (512 proofs)</td>
+                <td><code>~68.6 s</code> (extrap.)</td>
+                <td><code>7,022.0 ms</code> (36.46 tx/s)</td>
+                <td><span class="pill green">~9.8&times;</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="chapter-footer">
+          <a class="btn" href="zkvm-and-compilers.html">&larr; Chapter 2: Modified leanVM &amp; Compilers</a>
+          <a class="btn" href="rollup-and-l1.html">Next: Chapter 4 — Rollup DAG, Blobs &amp; Ethereum L1 &rarr;</a>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="nav.js"></script>
+</body>
+</html>
